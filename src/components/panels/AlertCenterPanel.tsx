@@ -4,6 +4,23 @@ import React from 'react';
 import { AlertOctagon, Flame, ShieldAlert, TrendingUp, CheckCircle, Crosshair, Trees } from 'lucide-react';
 import { useIntelligence, isActionableAlert } from '@/context/IntelligenceContext';
 
+function formatIncidentTime(ts: string) {
+  if (!ts) return '';
+  try {
+    if (ts.includes('T')) {
+      const timePart = ts.split('T')[1].slice(0, 5);
+      return `${timePart} UTC`;
+    }
+    if (ts.includes(' ')) {
+      const timePart = ts.split(' ')[1].slice(0, 5);
+      return `${timePart} IST`;
+    }
+    return ts;
+  } catch {
+    return ts;
+  }
+}
+
 export default function AlertCenterPanel() {
   const { hotspots, selectHotspot, addToast, formatTemp, openDispatchModal, theme } = useIntelligence();
 
@@ -80,7 +97,7 @@ export default function AlertCenterPanel() {
                 </div>
 
                 <span className={`font-mono text-[9.5px] font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  {spot.timestamp.includes(' ') ? spot.timestamp.split(' ')[1] : spot.timestamp} IST
+                  {formatIncidentTime(spot.timestamp)}
                 </span>
               </div>
 
@@ -89,7 +106,7 @@ export default function AlertCenterPanel() {
                 <h3 className={`text-[13px] font-extrabold leading-snug flex items-center gap-1.5 ${
                   isDark ? 'text-white' : 'text-[#0c2340]'
                 }`}>
-                  {isWildfire ? <Trees size={15} className="text-amber-400" /> : <Flame size={15} className="text-red-400" />}
+                  {isWildfire ? <Trees size={15} className="text-emerald-400" /> : <Flame size={15} className="text-red-400" />}
                   <span>{spot.name}</span>
                 </h3>
                 <p className={`text-[11px] mt-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>

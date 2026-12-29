@@ -5,8 +5,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Plus, Minus, RotateCcw, Crosshair, Layers } from 'lucide-react';
 import { useIntelligence } from '../context/IntelligenceContext';
-import { INDUSTRIAL_FACILITIES } from '../data/mockData';
-import { Hotspot } from '../types';
+import { Hotspot, SosAlert } from '../types';
 import { MapClassificationLegend } from './map/MapClassificationLegend';
 
 function checkWebGLSupport(): boolean {
@@ -34,12 +33,16 @@ export const FlareXMap: React.FC = () => {
     zoomIn,
     zoomOut,
     setMapInstance,
-    addToast,
+    sosAlerts,
+    selectedSos,
+    selectSos,
+    openDrawer,
   } = useIntelligence();
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const sosMarkersRef = useRef<maplibregl.Marker[]>([]);
   const facilityMarkersRef = useRef<maplibregl.Marker[]>([]);
   const [isWebGLAvailable, setIsWebGLAvailable] = useState<boolean>(true);
   const [mapLoaded, setMapLoaded] = useState<boolean>(false);
@@ -60,28 +63,43 @@ export const FlareXMap: React.FC = () => {
         const isSelected = selected?.id === spot.id;
         const isCritical = spot.severity === 'critical' || spot.status === 'CRITICAL_FIRE';
         const isHigh = spot.severity === 'high' || spot.status === 'ABNORMAL';
-        const isNormalFlare = spot.classification === 'Gas Flare' && spot.status === 'NORMAL';
-        const isWildfire = spot.classification === 'Wildfire';
-        const isAgri = spot.classification === 'Agricultural Burning';
+        const classification = spot.classification;
+        let dotColor = '#dc2626';
+        let glowShadow = '0 0 14px rgba(220, 38, 38, 0.8)';
 
-        let dotColor = '#ea580c'; // default orange
-        let glowShadow = '0 0 12px rgba(234, 88, 12, 0.7)';
-
-        if (isCritical) {
+        if (classification === 'Industrial Fire') {
           dotColor = '#dc2626';
           glowShadow = '0 0 16px rgba(220, 38, 38, 0.95)';
-        } else if (isNormalFlare) {
-          dotColor = '#16a34a';
-          glowShadow = '0 0 12px rgba(22, 163, 74, 0.7)';
-        } else if (isWildfire) {
-          dotColor = '#d97706';
-          glowShadow = '0 0 14px rgba(217, 119, 6, 0.8)';
-        } else if (isAgri) {
-          dotColor = '#ca8a04';
-          glowShadow = '0 0 10px rgba(202, 138, 4, 0.6)';
-        } else if (isHigh) {
+        } else if (classification === 'Gas Flare' || classification === 'Persistent Industrial Thermal Source') {
           dotColor = '#ea580c';
-          glowShadow = '0 0 14px rgba(234, 88, 12, 0.8)';
+          glowShadow = '0 0 14px rgba(234, 88, 12, 0.85)';
+        } else if (classification === 'Wildfire') {
+          dotColor = '#16a34a';
+          glowShadow = '0 0 14px rgba(22, 163, 74, 0.85)';
+        } else if (classification === 'Agricultural Burning') {
+          dotColor = '#ca8a04';
+          glowShadow = '0 0 12px rgba(202, 138, 4, 0.8)';
+        } else if (
+          classification === 'Mining / Furnace Activity' ||
+          classification === 'Mining / Colliery Fire' ||
+          classification?.toLowerCase().includes('mining') ||
+          classification?.toLowerCase().includes('furnace')
+        ) {
+          dotColor = '#9333ea';
+          glowShadow = '0 0 14px rgba(147, 51, 234, 0.85)';
+        } else if (
+          classification === 'Other / Unknown Thermal Anomaly' ||
+          classification?.toLowerCase().includes('unknown') ||
+          classification?.toLowerCase().includes('other')
+        ) {
+          dotColor = '#06b6d4';
+          glowShadow = '0 0 12px rgba(6, 182, 212, 0.85)';
+        } else if (isCritical) {
+          dotColor = '#dc2626';
+          glowShadow = '0 0 16px rgba(220, 38, 38, 0.95)';
+        } else {
+          dotColor = '#ea580c';
+          glowShadow = '0 0 12px rgba(234, 88, 12, 0.7)';
         }
 
         const el = document.createElement('div');
@@ -94,7 +112,7 @@ export const FlareXMap: React.FC = () => {
               <div style="position: absolute; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid ${dotColor}; background: ${dotColor}33; pointer-events: none;"></div>
               <div style="position: relative; width: 14px; height: 14px; border-radius: 50%; background: ${dotColor}; border: 2px solid #ffffff; box-shadow: ${glowShadow}; z-index: 20;"></div>
               <div style="position: absolute; top: -42px; left: 50%; transform: translateX(-50%); padding: 5px 10px; border-radius: 8px; background: rgba(14, 7, 5, 0.97); color: #fef8f6; font-size: 10.5px; font-weight: 800; border: 1px solid ${dotColor}88; white-space: nowrap; box-shadow: 0 4px 20px rgba(0,0,0,0.7); z-index: 30; pointer-events: none; display: flex; align-items: center; gap: 6px;">
-                <span>${spot.location}</span>
+                <span>${spot.eventId} • ${spot.classification}</span>
                 <span style="color: ${dotColor}; font-family: monospace; font-weight: 900;">${spot.frp}MW</span>
                 <span style="color: #ff9977; font-size: 9px; font-weight: 700;">(${spot.baselineRatio}×)</span>
               </div>
@@ -106,7 +124,7 @@ export const FlareXMap: React.FC = () => {
               ${isCritical ? `<div style="position: absolute; width: 20px; height: 20px; border-radius: 50%; background: ${dotColor}; opacity: 0.5; animation: livePulse 1.4s infinite; pointer-events: none;"></div>` : ''}
               <div class="flarex-dot" style="width: 11px; height: 11px; border-radius: 50%; background: ${dotColor}; border: 1.5px solid #ffffff; box-shadow: ${glowShadow}; transition: transform 0.15s ease; z-index: 10;"></div>
               <div class="flarex-tip" style="display:none; position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); padding: 4px 9px; border-radius: 7px; background: rgba(10,5,3,0.96); color: #fef8f6; font-size: 10px; font-weight: 700; border: 1px solid ${dotColor}88; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,0.65); z-index: 40; pointer-events: none; gap: 5px; align-items: center;">
-                <span style="color:${dotColor};">●</span> <span>${spot.location}</span> <span style="color:${dotColor};font-family:monospace;">${spot.frp}MW</span>
+                <span style="color:${dotColor};">●</span> <span>${spot.eventId} • ${spot.classification} (${spot.state || 'India'})</span> <span style="color:${dotColor};font-family:monospace;">${spot.frp}MW</span>
               </div>
             </div>
           `;
@@ -141,46 +159,62 @@ export const FlareXMap: React.FC = () => {
     [selectHotspot]
   );
 
-  // Render Industrial Facility Markers
-  const updateFacilityMarkers = useCallback((map: maplibregl.Map, show: boolean) => {
+  // Facility markers cleanup: Remove artificial firm name pins from the map
+  const updateFacilityMarkers = useCallback((_map: maplibregl.Map, _show: boolean) => {
     facilityMarkersRef.current.forEach((m) => m.remove());
     facilityMarkersRef.current = [];
+  }, []);
 
-    if (!show) return;
+  // Render Live Mobile HTTP SOS Beacons on MapLibre
+  const updateSosMarkers = useCallback(
+    (map: maplibregl.Map, list: SosAlert[], selected: SosAlert | null) => {
+      sosMarkersRef.current.forEach((m) => m.remove());
+      sosMarkersRef.current = [];
 
-    INDUSTRIAL_FACILITIES.forEach((facility) => {
-      const el = document.createElement('div');
-      el.className = 'relative flex items-center justify-center cursor-pointer pointer-events-auto';
+      list
+        .filter((s) => s.status !== 'RESOLVED')
+        .forEach((sos) => {
+          const isSelected = selected?.id === sos.id;
+          const isActive = sos.status === 'ACTIVE';
+          const badgeColor = isActive ? '#ef4444' : '#f59e0b';
 
-      el.innerHTML = `
-        <div style="padding: 3px 7px; border-radius: 7px; background: rgba(14, 7, 5, 0.9); border: 1px solid rgba(255, 106, 61, 0.3); box-shadow: 0 2px 8px rgba(0,0,0,0.5); font-size: 9px; font-weight: 800; color: #fef8f6; display: flex; align-items: center; gap: 4px; transition: transform 0.15s ease; backdrop-filter: blur(8px);">
-          <span style="width: 5px; height: 5px; border-radius: 50%; background: #ea580c;"></span>
-          <span>${facility.name.split(' ')[0]}</span>
-        </div>
-      `;
+          const el = document.createElement('div');
+          el.className = 'relative flex items-center justify-center cursor-pointer pointer-events-auto select-none';
+          el.style.zIndex = isSelected ? '60' : '50';
 
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        addToast(`Industrial Facility: ${facility.name} (${facility.sector})`, 'info');
-        map.flyTo({
-          center: facility.coordinates,
-          zoom: 7.8,
-          pitch: 25,
-          essential: true,
-          duration: 1200,
+          const safeCode = String(sos.sosCode).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const safeName = String(sos.senderName).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+          el.innerHTML = `
+            <div style="position: relative; display: flex; align-items: center; justify-content: center;">
+              <div style="position: absolute; width: ${isSelected ? 52 : 36}px; height: ${isSelected ? 52 : 36}px; border-radius: 50%; border: 2px solid ${badgeColor}; background: ${badgeColor}28; animation: ping 1.4s cubic-bezier(0, 0, 0.2, 1) infinite; pointer-events: none;"></div>
+              <div style="position: relative; padding: 3px 7px; border-radius: 9999px; background: ${badgeColor}; color: #ffffff; font-size: 9px; font-weight: 900; letter-spacing: 0.08em; border: 2px solid #ffffff; box-shadow: 0 0 18px ${badgeColor}; white-space: nowrap; z-index: 30;">
+                SOS
+              </div>
+              <div style="position: absolute; top: -28px; left: 50%; transform: translateX(-50%); padding: 3px 8px; border-radius: 7px; background: rgba(18, 6, 6, 0.96); color: #ffffff; font-size: 9.5px; font-weight: 800; border: 1px solid ${badgeColor}; white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,0.7); pointer-events: none;">
+                ${safeCode} • ${safeName}
+              </div>
+            </div>
+          `;
+
+          el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            selectSos(sos, true);
+            openDrawer('live_sos');
+          });
+
+          const marker = new maplibregl.Marker({
+            element: el,
+            anchor: 'center',
+          })
+            .setLngLat([sos.longitude, sos.latitude])
+            .addTo(map);
+
+          sosMarkersRef.current.push(marker);
         });
-      });
-
-      const marker = new maplibregl.Marker({
-        element: el,
-        anchor: 'center',
-      })
-        .setLngLat(facility.coordinates)
-        .addTo(map);
-
-      facilityMarkersRef.current.push(marker);
-    });
-  }, [addToast]);
+    },
+    [selectSos, openDrawer]
+  );
 
   // MapLibre Canvas Mount: Initialize ONCE
   useEffect(() => {
@@ -283,6 +317,7 @@ export const FlareXMap: React.FC = () => {
           resizeObserver.disconnect();
         }
         markersRef.current.forEach((m) => m.remove());
+        sosMarkersRef.current.forEach((m) => m.remove());
         facilityMarkersRef.current.forEach((m) => m.remove());
         if (mapRef.current) {
           mapRef.current.remove();
@@ -303,6 +338,13 @@ export const FlareXMap: React.FC = () => {
       updateMarkers(mapRef.current, filteredHotspots, selectedHotspot);
     }
   }, [filteredHotspots, selectedHotspot, mapLoaded, updateMarkers]);
+
+  // Synchronize Live SOS Beacons when SOS alerts or selection changes
+  useEffect(() => {
+    if (mapRef.current && mapLoaded) {
+      updateSosMarkers(mapRef.current, sosAlerts, selectedSos);
+    }
+  }, [sosAlerts, selectedSos, mapLoaded, updateSosMarkers]);
 
   // Synchronize Facility Markers and Layers
   useEffect(() => {
@@ -374,12 +416,37 @@ export const FlareXMap: React.FC = () => {
                         }`}
                       />
                       <div className="absolute bottom-full mb-1 left-1/2 -translate-x-1/2 hidden group-hover:flex px-2 py-1 rounded-lg bg-[#140a07] border border-[rgba(255,106,61,0.3)] shadow-lg text-[10px] font-bold text-white whitespace-nowrap z-30">
-                        {spot.name.split(' ')[0]} ({spot.frp} MW)
+                        {spot.eventId} • {spot.classification} ({spot.frp} MW)
                       </div>
                     </div>
                   </div>
                 );
               })}
+
+              {sosAlerts
+                .filter((s) => s.status !== 'RESOLVED')
+                .map((sos) => {
+                  const leftPct = Math.min(95, Math.max(5, ((sos.longitude - 68) / (97 - 68)) * 80 + 10));
+                  const topPct = Math.min(95, Math.max(5, 100 - (((sos.latitude - 8) / (36 - 8)) * 80 + 10)));
+                  return (
+                    <div
+                      key={sos.id}
+                      onClick={() => {
+                        selectSos(sos, false);
+                        openDrawer('live_sos');
+                      }}
+                      style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+                      className="absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer z-20"
+                    >
+                      <div className="relative flex items-center justify-center">
+                        <div className="absolute w-8 h-8 rounded-full border-2 border-red-500 animate-ping opacity-75" />
+                        <span className="relative px-1.5 py-0.5 rounded-full bg-red-600 border border-white text-white text-[8px] font-black shadow-lg">
+                          SOS
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
             </div>
 
             <div className="flex items-center justify-between text-[10.5px] text-[#7c2d12] pt-1">

@@ -72,6 +72,9 @@ export async function GET(request: NextRequest) {
     }
 
     if (type === 'pdf') {
+      if (hotspots.length === 0) {
+        return NextResponse.json({ error: 'No classified thermal events available for PDF export' }, { status: 404 });
+      }
       const target = eventId ? hotspots.find((h) => h.eventId === eventId || h.id === eventId) || hotspots[0] : hotspots[0];
       const pdfBuffer = generateIncidentPdfBuffer(target);
 

@@ -72,6 +72,33 @@ body.light-theme {
   box-sizing: border-box;
 }
 
+/* Scrollbar control utilities */
+.scrollbar-none::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+.scrollbar-none {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+
+/* Sleek unobtrusive scrollbars for general UI */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(140, 140, 140, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(140, 140, 140, 0.45);
+}
+
 html,
 body {
   padding: 0;
@@ -594,6 +621,11 @@ button {
 .light .status-badge-dot {
   background: #0284c7;
   box-shadow: 0 0 8px rgba(2, 132, 199, 0.45);
+}
+
+.status-badge-dot.live {
+  background: #10b981 !important;
+  box-shadow: 0 0 10px rgba(16, 185, 129, 0.75) !important;
 }
 
 .status-title {

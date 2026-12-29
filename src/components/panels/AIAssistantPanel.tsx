@@ -29,9 +29,9 @@ export default function AIAssistantPanel() {
       setFilter('persistent_sources');
     } else if (actionKey === 'FILTER_CRITICAL') {
       setFilter('critical');
-    } else if (actionKey === 'SELECT_DAHEJ') {
-      const dahej = hotspots.find((h) => h.id === 'FLX-DHJ-001' || h.name.includes('Dahej') || h.name.includes('ONGC'));
-      if (dahej) selectHotspot(dahej, true);
+    } else if (actionKey === 'SELECT_TOP_FIRE') {
+      const top = [...hotspots].sort((a, b) => b.frp - a.frp)[0];
+      if (top) selectHotspot(top, true);
     } else if (actionKey === 'OPEN_ANALYTICS') {
       openDrawer('analytics');
     }
@@ -40,7 +40,7 @@ export default function AIAssistantPanel() {
   const quickPrompts = [
     'Which industrial facilities have abnormal thermal activity?',
     'Summarize industrial fires vs normal flares',
-    'Explain the Dahej SEZ anomaly diagnosis',
+    'Which active fire has the highest radiative power right now?',
     'How does the FLAREX intelligence pipeline work?',
   ];
 

@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useIntelligence } from '../context/IntelligenceContext';
-import { INDUSTRIAL_FACILITIES, Hotspot } from '../data/mockData';
+import { Hotspot } from '@/types';
 
 export const MapBackground: React.FC = () => {
   const {
@@ -32,23 +32,43 @@ export const MapBackground: React.FC = () => {
         const isCritical = spot.severity === 'critical';
         const isHigh = spot.severity === 'high';
         const isMedium = spot.severity === 'medium';
-        const isPersistent = spot.classification === 'Gas Flare' || spot.classification === 'Mining / Furnace Activity' || spot.persistenceScore > 60;
+        const classification = spot.classification;
+        let dotColor = '#dc2626';
+        let glowColor = 'rgba(220, 38, 38, 0.7)';
 
-        // Color mapping
-        let dotColor = '#20C997'; // low
-        let glowColor = 'rgba(32, 201, 151, 0.4)';
-        if (isCritical) {
-          dotColor = '#FF4D4F';
-          glowColor = 'rgba(255, 77, 79, 0.5)';
-        } else if (isPersistent) {
-          dotColor = '#A56EFF';
-          glowColor = 'rgba(165, 110, 255, 0.45)';
-        } else if (isHigh) {
-          dotColor = '#FF8A3D';
-          glowColor = 'rgba(255, 138, 61, 0.45)';
-        } else if (isMedium) {
-          dotColor = '#F2C94C';
-          glowColor = 'rgba(242, 201, 76, 0.4)';
+        if (classification === 'Industrial Fire') {
+          dotColor = '#dc2626';
+          glowColor = 'rgba(220, 38, 38, 0.75)';
+        } else if (classification === 'Gas Flare' || classification === 'Persistent Industrial Thermal Source') {
+          dotColor = '#ea580c';
+          glowColor = 'rgba(234, 88, 12, 0.75)';
+        } else if (classification === 'Wildfire') {
+          dotColor = '#16a34a';
+          glowColor = 'rgba(22, 163, 74, 0.75)';
+        } else if (classification === 'Agricultural Burning') {
+          dotColor = '#ca8a04';
+          glowColor = 'rgba(202, 138, 4, 0.7)';
+        } else if (
+          classification === 'Mining / Furnace Activity' ||
+          classification === 'Mining / Colliery Fire' ||
+          classification?.toLowerCase().includes('mining') ||
+          classification?.toLowerCase().includes('furnace')
+        ) {
+          dotColor = '#9333ea';
+          glowColor = 'rgba(147, 51, 234, 0.75)';
+        } else if (
+          classification === 'Other / Unknown Thermal Anomaly' ||
+          classification?.toLowerCase().includes('unknown') ||
+          classification?.toLowerCase().includes('other')
+        ) {
+          dotColor = '#06b6d4';
+          glowColor = 'rgba(6, 182, 212, 0.75)';
+        } else if (isCritical) {
+          dotColor = '#dc2626';
+          glowColor = 'rgba(220, 38, 38, 0.8)';
+        } else {
+          dotColor = '#ea580c';
+          glowColor = 'rgba(234, 88, 12, 0.6)';
         }
 
         const el = document.createElement('div');
@@ -61,8 +81,8 @@ export const MapBackground: React.FC = () => {
               <div class="absolute w-[48px] h-[48px] rounded-full selected-ring-2 pointer-events-none" style="border: 1.5px solid ${dotColor}; background-color: ${glowColor}"></div>
               <div class="absolute w-[30px] h-[30px] rounded-full selected-ring-1 pointer-events-none" style="border: 1.5px solid ${dotColor}; background-color: ${glowColor}"></div>
               <div class="relative w-4 h-4 rounded-full border-2 border-white shadow-[0_0_15px_${dotColor}] z-20" style="background-color: ${dotColor}"></div>
-              <div class="absolute -top-7 px-2 py-0.5 rounded-md glass-panel-elevated text-[10px] font-bold text-white whitespace-nowrap shadow-lg border border-white/20 z-30 pointer-events-none flex items-center gap-1">
-                <span>${spot.name.split(' ')[0]}</span>
+              <div class="absolute -top-7 px-2 py-0.5 rounded-md glass-panel-elevated text-[10px] font-bold text-white whitespace-nowrap shadow-lg border border-white/20 z-30 pointer-events-none flex items-center gap-1.5">
+                <span>${spot.eventId} • ${spot.classification}</span>
                 <span style="color: ${dotColor}">${spot.frp}MW</span>
               </div>
             </div>
@@ -76,7 +96,7 @@ export const MapBackground: React.FC = () => {
               <div class="w-3.5 h-3.5 rounded-full border border-white/80 shadow-md transition-all duration-200 group-hover:scale-150 group-hover:shadow-[0_0_12px_${dotColor}] z-10" style="background-color: ${dotColor}"></div>
               <!-- Hover Micro Tooltip -->
               <div class="absolute -top-6 px-1.5 py-0.5 rounded glass-dock text-[9px] font-semibold text-white whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-30 shadow-md border border-white/10">
-                ${spot.name} (${spot.frp} MW)
+                ${spot.eventId} • ${spot.classification} (${spot.frp} MW)
               </div>
             </div>
           `;
@@ -100,45 +120,11 @@ export const MapBackground: React.FC = () => {
     [selectHotspot]
   );
 
-  // Render Industrial Facility Markers with Glassmorphism
-  const renderIndustrialFacilityMarkers = useCallback((map: maplibregl.Map) => {
+  // Facility markers cleanup: Remove artificial firm name pins from the map
+  const renderIndustrialFacilityMarkers = useCallback((_map: maplibregl.Map) => {
     facilityMarkersRef.current.forEach((m) => m.remove());
     facilityMarkersRef.current = [];
-
-    INDUSTRIAL_FACILITIES.forEach((facility) => {
-      const el = document.createElement('div');
-      el.className = 'relative flex items-center justify-center cursor-pointer pointer-events-auto group';
-
-      el.innerHTML = `
-        <div class="px-2.5 py-1 rounded-lg glass-dock border border-cyan-500/30 shadow-[0_4px_16px_rgba(0,0,0,0.5)] text-[10px] font-semibold text-slate-200 flex items-center gap-1.5 transition-all hover:scale-110 hover:border-cyan-400/60 hover:text-white">
-          <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#38BDF8]"></span>
-          <span>${facility.name.split(' ')[0]}</span>
-        </div>
-      `;
-
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        addToast(`Industrial Facility: ${facility.name} (${facility.sector})`, 'info');
-        map.flyTo({
-          center: facility.coordinates,
-          zoom: 7.8,
-          pitch: 30,
-          speed: 1.2,
-          curve: 1.3,
-          essential: true,
-        });
-      });
-
-      const marker = new maplibregl.Marker({
-        element: el,
-        anchor: 'center',
-      })
-        .setLngLat(facility.coordinates)
-        .addTo(map);
-
-      facilityMarkersRef.current.push(marker);
-    });
-  }, [addToast]);
+  }, []);
 
   // Initialize MapLibre with fluid kinetic options
   useEffect(() => {

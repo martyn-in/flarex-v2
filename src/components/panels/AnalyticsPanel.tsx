@@ -11,7 +11,12 @@ export default function AnalyticsPanel() {
 
   // Dynamic Class Breakdown
   const industrialCount = hotspots.filter(
-    (h) => h.classification === 'Industrial Fire' || h.classification === 'Gas Flare' || h.classification === 'Mining / Furnace Activity'
+    (h) =>
+      h.classification === 'Industrial Fire' ||
+      h.classification === 'Gas Flare' ||
+      h.classification === 'Persistent Industrial Thermal Source' ||
+      h.classification === 'Mining / Furnace Activity' ||
+      h.classification === 'Mining / Colliery Fire'
   ).length;
   const naturalCount = hotspots.filter(
     (h) => h.classification === 'Wildfire' || h.classification === 'Agricultural Burning'

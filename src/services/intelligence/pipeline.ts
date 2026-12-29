@@ -236,11 +236,19 @@ export function processThermalAnomalyPipeline(
     });
   }
 
-  evidenceList.push({
-    category: 'facility',
-    text: `${Math.round(context.nearestFacilityDistanceKm * 1000)} m from ${context.nearestFacilityName} (${context.nearestFacilityType})`,
-    verified: true,
-  });
+  if (context.nearestFacilityDistanceKm <= 3.0 && context.nearestFacilityName && !context.nearestFacilityName.includes('Regional Natural Sector')) {
+    evidenceList.push({
+      category: 'facility',
+      text: `${Math.round(context.nearestFacilityDistanceKm * 1000)} m from ${context.nearestFacilityName} (${context.nearestFacilityType})`,
+      verified: true,
+    });
+  } else {
+    evidenceList.push({
+      category: 'facility',
+      text: `Non-industrial sector (${context.nearestFacilityDistanceKm.toFixed(1)} km to registered industrial plants)`,
+      verified: true,
+    });
+  }
 
   evidenceList.push({
     category: 'landcover',

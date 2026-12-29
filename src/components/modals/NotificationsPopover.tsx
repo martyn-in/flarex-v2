@@ -4,6 +4,21 @@ import React, { useRef, useEffect } from 'react';
 import { Bell, Flame, X, MapPin, Trees } from 'lucide-react';
 import { useIntelligence, isActionableAlert } from '../../context/IntelligenceContext';
 
+function formatAlertTime(ts: string) {
+  if (!ts) return '';
+  try {
+    if (ts.includes('T')) {
+      return `${ts.split('T')[1].slice(0, 5)} UTC`;
+    }
+    if (ts.includes(' ')) {
+      return `${ts.split(' ')[1].slice(0, 5)} IST`;
+    }
+    return ts;
+  } catch {
+    return ts;
+  }
+}
+
 export const NotificationsPopover: React.FC = () => {
   const { isNotificationsOpen, setIsNotificationsOpen, selectHotspot, hotspots, formatTemp, theme } = useIntelligence();
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -82,9 +97,11 @@ export const NotificationsPopover: React.FC = () => {
               }`}
             >
               <div className={`w-7 h-7 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${
-                isDark ? 'bg-red-500/20 border-red-500/40 text-red-400' : 'bg-red-100 border-red-200 text-red-600'
+                isWildfire
+                  ? isDark ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-400' : 'bg-emerald-100 border-emerald-200 text-emerald-600'
+                  : isDark ? 'bg-red-500/20 border-red-500/40 text-red-400' : 'bg-red-100 border-red-200 text-red-600'
               }`}>
-                {isWildfire ? <Trees className="w-4 h-4 text-amber-400" /> : <Flame className="w-4 h-4" />}
+                {isWildfire ? <Trees className="w-4 h-4 text-emerald-400" /> : <Flame className="w-4 h-4" />}
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between">
@@ -92,7 +109,7 @@ export const NotificationsPopover: React.FC = () => {
                     {alert.name}
                   </span>
                   <span className={`text-[10px] font-mono font-bold shrink-0 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    {alert.timestamp.includes(' ') ? alert.timestamp.split(' ')[1] : alert.timestamp}
+                    {formatAlertTime(alert.timestamp)}
                   </span>
                 </div>
                 <p className={`text-[11px] mt-0.5 truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>

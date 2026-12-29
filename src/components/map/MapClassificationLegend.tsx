@@ -24,12 +24,14 @@ export const CLASS_ITEMS: ClassLegendItem[] = [
     match: (h) => h.classification === 'Industrial Fire',
   },
   {
-    label: 'Gas Flare',
+    label: 'Gas Flare / Persistent',
     color: '#ea580c',
     dotColor: '#f97316',
     glow: 'rgba(249, 115, 22, 0.65)',
     filterKey: 'class_Gas Flare',
-    match: (h) => h.classification === 'Gas Flare',
+    match: (h) =>
+      h.classification === 'Gas Flare' ||
+      h.classification === 'Persistent Industrial Thermal Source',
   },
   {
     label: 'Wildfire',
@@ -55,8 +57,20 @@ export const CLASS_ITEMS: ClassLegendItem[] = [
     filterKey: 'class_Mining/Furnace',
     match: (h) =>
       h.classification === 'Mining / Furnace Activity' ||
+      h.classification === 'Mining / Colliery Fire' ||
       (h.classification as string)?.toLowerCase().includes('mining') ||
       (h.classification as string)?.toLowerCase().includes('furnace'),
+  },
+  {
+    label: 'Other / Unverified',
+    color: '#0891b2',
+    dotColor: '#06b6d4',
+    glow: 'rgba(6, 182, 212, 0.65)',
+    filterKey: 'class_Other / Unverified',
+    match: (h) =>
+      h.classification === 'Other / Unknown Thermal Anomaly' ||
+      (h.classification as string)?.toLowerCase().includes('unknown') ||
+      (h.classification as string)?.toLowerCase().includes('other'),
   },
 ];
 

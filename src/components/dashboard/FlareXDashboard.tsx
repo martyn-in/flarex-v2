@@ -19,6 +19,7 @@ import {
   BrainCircuit,
   Sun,
   Moon,
+  Siren,
 } from 'lucide-react';
 
 import { useIntelligence } from '@/context/IntelligenceContext';
@@ -33,6 +34,7 @@ import AnalyticsDrawer from '@/components/drawers/AnalyticsDrawer';
 import DataSourcesDrawer from '@/components/drawers/DataSourcesDrawer';
 import ReportsDrawer from '@/components/drawers/ReportsDrawer';
 import AIModelDrawer from '@/components/drawers/AIModelDrawer';
+import LiveSosDrawer from '@/components/drawers/LiveSosDrawer';
 import SettingsModal from '@/components/modals/SettingsModal';
 import NotificationsPopover from '@/components/modals/NotificationsPopover';
 import DispatchModal from '@/components/modals/DispatchModal';
@@ -63,6 +65,7 @@ export function FlareXDashboard({ onReturnToLanding }: FlareXDashboardProps) {
     calculatedStats,
     dataSourceMode,
     ingestionMeta,
+    activeSosCount,
     theme,
     toggleTheme,
   } = useIntelligence();
@@ -139,6 +142,18 @@ export function FlareXDashboard({ onReturnToLanding }: FlareXDashboardProps) {
           badge: calculatedStats.criticalAlerts > 0 ? `${calculatedStats.criticalAlerts}` : undefined,
           badgeColor: 'bg-red-600',
           active: activeDrawer === 'alerts' && !isSettingsOpen,
+        },
+        {
+          name: 'LIVE SOS',
+          icon: Siren,
+          action: () => {
+            setIsSettingsOpen(false);
+            setFilter(null);
+            openDrawer('live_sos');
+          },
+          badge: activeSosCount > 0 ? `${activeSosCount}` : 'LIVE',
+          badgeColor: activeSosCount > 0 ? 'bg-red-600 animate-pulse' : 'bg-rose-600/80',
+          active: activeDrawer === 'live_sos' && !isSettingsOpen,
         },
       ],
     },
@@ -337,11 +352,42 @@ export function FlareXDashboard({ onReturnToLanding }: FlareXDashboardProps) {
 
         {/* Sidebar Footer */}
         <div className="sidebar-footer">
-          <div className="sidebar-status-card">
-            <span className="status-badge-dot" />
-            <div>
-              <p className="status-title">INTELLIGENCE ACTIVE</p>
-              <p className="status-desc">NASA FIRMS + OSM + ESA WorldCover + Sentinel-2</p>
+          <div
+            onClick={() => openDrawer('datasources')}
+            className={`sidebar-status-card group cursor-pointer transition-all ${
+              dataSourceMode === 'LIVE_NRT'
+                ? isDark
+                  ? 'hover:border-emerald-500/40 hover:bg-emerald-500/10'
+                  : 'hover:border-emerald-400 hover:bg-emerald-50/80'
+                : isDark
+                ? 'hover:border-orange-500/40 hover:bg-orange-500/10'
+                : 'hover:border-blue-400 hover:bg-blue-50/80'
+            }`}
+            title="Click to view NASA FIRMS Satellite Streams & Sync Settings"
+          >
+            <span
+              className={`status-badge-dot ${
+                dataSourceMode === 'LIVE_NRT'
+                  ? 'live !bg-emerald-500 !shadow-[0_0_10px_rgba(16,185,129,0.7)]'
+                  : ''
+              }`}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-1">
+                <p className="status-title">
+                  {dataSourceMode === 'LIVE_NRT' ? 'NASA FIRMS LIVE NRT' : 'INTELLIGENCE ARCHIVE'}
+                </p>
+                {dataSourceMode === 'LIVE_NRT' && (
+                  <span className="text-[8px] font-mono font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-500 border border-emerald-500/30">
+                    LIVE
+                  </span>
+                )}
+              </div>
+              <p className="status-desc truncate">
+                {dataSourceMode === 'LIVE_NRT'
+                  ? `VIIRS NOAA-20 • ${calculatedStats.totalEvents} Active Detections`
+                  : 'NASA FIRMS + OSM + ESA WorldCover'}
+              </p>
             </div>
           </div>
         </div>
@@ -425,6 +471,31 @@ export function FlareXDashboard({ onReturnToLanding }: FlareXDashboardProps) {
               {calculatedStats.criticalAlerts > 0 && <span className="notification-dot" />}
             </button>
 
+            {/* LIVE SOS Quick Command Pill */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsSettingsOpen(false);
+                openDrawer('live_sos');
+              }}
+              className={`cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10px] font-mono font-extrabold border transition-all ${
+                activeSosCount > 0
+                  ? 'bg-red-600/25 text-red-300 border-red-500/60 shadow-[0_0_14px_rgba(239,68,68,0.4)] animate-pulse'
+                  : isDark
+                  ? 'bg-rose-500/10 text-rose-300 border-rose-500/30 hover:bg-rose-500/20'
+                  : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+              }`}
+              title="Open LIVE SOS Mobile HTTP Command Center"
+            >
+              <Siren size={13} />
+              <span>LIVE SOS</span>
+              {activeSosCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[9px] font-black">
+                  {activeSosCount}
+                </span>
+              )}
+            </button>
+
             {/* Real Data Status Pill */}
             <div
               className={`cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10px] font-mono font-extrabold border transition-all ${
@@ -455,7 +526,7 @@ export function FlareXDashboard({ onReturnToLanding }: FlareXDashboardProps) {
                 ? 'LIVE NRT'
                 : dataSourceMode === 'CACHED'
                 ? `CACHED (${ingestionMeta.dataAgeMinutes}m)`
-                : 'DEMO DATA'}
+                : dataSourceMode}
             </div>
           </div>
         </header>
@@ -593,6 +664,7 @@ export function FlareXDashboard({ onReturnToLanding }: FlareXDashboardProps) {
     <DataSourcesDrawer />
     <ReportsDrawer />
     <AIModelDrawer />
+    <LiveSosDrawer />
     <SettingsModal />
     <NotificationsPopover />
     <DispatchModal />

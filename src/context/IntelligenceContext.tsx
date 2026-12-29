@@ -7,10 +7,11 @@ import React, {
   useEffect,
   useCallback,
   useMemo,
+  useRef,
   ReactNode,
 } from 'react';
-import { Hotspot, AIAssistantMessage, DataSourceStatus } from '@/types';
-import { DATA_SOURCES_LIST, INITIAL_AI_MESSAGES } from '@/data/mockData';
+import { Hotspot, AIAssistantMessage, DataSourceStatus, SosAlert, SosStatus } from '@/types';
+import { DATA_SOURCES_LIST, INITIAL_AI_MESSAGES } from '@/lib/constants';
 
 export type DrawerType =
   | 'incidents'
@@ -22,6 +23,7 @@ export type DrawerType =
   | 'reports'
   | 'settings'
   | 'ai'
+  | 'live_sos'
   | null;
 
 export type ActiveDrawerType = DrawerType;
@@ -112,7 +114,7 @@ interface IntelligenceContextType {
   closeDrawer: () => void;
   setFilter: (filter: string | null) => void;
   toggleLayer: (layer: keyof MapLayersState) => void;
-  refreshHotspots: () => Promise<void>;
+  refreshHotspots: (sync?: boolean) => Promise<void>;
   flyToCoords: (coords: [number, number], zoom?: number, pitch?: number) => void;
   fitBoundsToHotspots: (spots: import('@/types').Hotspot[]) => void;
   zoomIn: () => void;
@@ -134,6 +136,19 @@ interface IntelligenceContextType {
   chatMessages: AIAssistantMessage[];
   isAITyping: boolean;
   sendChatMessage: (text: string) => Promise<void>;
+
+  // Live Mobile HTTP SOS
+  sosAlerts: SosAlert[];
+  activeSosCount: number;
+  selectedSos: SosAlert | null;
+  sosBackendUrl: string;
+  sosUpstreamStatus: 'CONNECTED' | 'ERROR' | 'UNCONFIGURED';
+  sosUpstreamError: string | null;
+  selectSos: (sos: SosAlert | null, flyTo?: boolean) => void;
+  refreshSosAlerts: (withUpstreamSync?: boolean) => Promise<void>;
+  updateSosStatus: (id: string, status: SosStatus) => Promise<void>;
+  deleteSosAlert: (id: string) => Promise<void>;
+  saveSosBackendUrl: (url: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const IntelligenceContext = createContext<IntelligenceContextType | undefined>(undefined);
@@ -150,7 +165,9 @@ export function isActionableAlert(h: Hotspot): boolean {
 export function isPersistentSource(h: Hotspot): boolean {
   return (
     h.classification === 'Gas Flare' ||
+    h.classification === 'Persistent Industrial Thermal Source' ||
     h.classification === 'Mining / Furnace Activity' ||
+    h.classification === 'Mining / Colliery Fire' ||
     parseInt(h.persistenceDays || '0') >= 10 ||
     h.persistenceScore >= 50
   );
@@ -164,7 +181,7 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
   const [activeLayers, setActiveLayers] = useState<MapLayersState>({
     satellite: true,
     heatmap: false,
-    industrial: true,
+    industrial: false,
     boundaries: false,
   });
   const [isPresentationMode, setIsPresentationMode] = useState<boolean>(false);
@@ -249,18 +266,32 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
     );
   }, [addToast, dataSourceMode, ingestionMeta.dataAgeMinutes]);
 
+  // Live Mobile HTTP SOS state
+  const [sosAlerts, setSosAlerts] = useState<SosAlert[]>([]);
+  const [selectedSos, setSelectedSos] = useState<SosAlert | null>(null);
+  const [sosBackendUrl, setSosBackendUrl] = useState<string>('');
+  const [sosUpstreamStatus, setSosUpstreamStatus] = useState<'CONNECTED' | 'ERROR' | 'UNCONFIGURED'>('UNCONFIGURED');
+  const [sosUpstreamError, setSosUpstreamError] = useState<string | null>(null);
+  const knownSosIdsRef = useRef<Set<string> | null>(null);
+
   // Fetch /api/firms/latest
-  const refreshHotspots = useCallback(async () => {
+  const refreshHotspots = useCallback(async (sync = false) => {
     try {
       setIsLoading(true);
-      const res = await fetch('/api/firms/latest?limit=50', { cache: 'no-store' });
+      const url = sync ? '/api/firms/latest?limit=150&sync=true' : '/api/firms/latest?limit=150';
+      const res = await fetch(url, { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         if (data.events && Array.isArray(data.events)) {
           setHotspots(data.events);
-          if (!selectedHotspot && data.events.length > 0) {
-            setSelectedHotspot(data.events[0]);
-          }
+          setSelectedHotspot((prev) => {
+            if (!prev && data.events.length > 0) return data.events[0];
+            if (prev) {
+              const matched = data.events.find((e: Hotspot) => e.id === prev.id || e.eventId === prev.eventId);
+              if (matched) return matched;
+            }
+            return prev || (data.events.length > 0 ? data.events[0] : null);
+          });
           if (data.status) {
             setIngestionMeta({
               source: data.source || 'CACHED_DATABASE',
@@ -278,12 +309,139 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
     } finally {
       setIsLoading(false);
     }
-  }, [selectedHotspot]);
+  }, []);
 
   // Initial load
   useEffect(() => {
     refreshHotspots();
   }, [refreshHotspots]);
+
+  // Live SOS polling (every 5s)
+  const refreshSosAlerts = useCallback(
+    async (withUpstreamSync = true) => {
+      try {
+        const res = await fetch(withUpstreamSync ? '/api/sos?limit=100' : '/api/sos?limit=100&sync=false', {
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.alerts)) {
+          const incoming: SosAlert[] = data.alerts;
+          if (knownSosIdsRef.current === null) {
+            knownSosIdsRef.current = new Set(incoming.map((a) => a.id));
+          } else {
+            const newActive = incoming.filter(
+              (a) => a.status === 'ACTIVE' && !knownSosIdsRef.current!.has(a.id)
+            );
+            incoming.forEach((a) => knownSosIdsRef.current!.add(a.id));
+            if (newActive.length > 0) {
+              const latest = newActive[0];
+              addToast(
+                `LIVE SOS ${latest.sosCode}: ${latest.senderName} (${latest.emergencyType})`,
+                'error'
+              );
+            }
+          }
+          setSosAlerts(incoming);
+          setSelectedSos((prev) => {
+            if (!prev) return null;
+            return incoming.find((a) => a.id === prev.id) || null;
+          });
+        }
+        if (data.backendConfig) {
+          if (typeof data.backendConfig.externalBackendUrl === 'string') {
+            setSosBackendUrl(data.backendConfig.externalBackendUrl);
+          }
+          if (data.backendConfig.upstreamStatus) {
+            setSosUpstreamStatus(data.backendConfig.upstreamStatus);
+          }
+          setSosUpstreamError(data.backendConfig.upstreamError || null);
+        }
+      } catch (err) {
+        console.warn('SOS poll skipped:', err);
+      }
+    },
+    [addToast]
+  );
+
+  useEffect(() => {
+    refreshSosAlerts(true);
+    const id = setInterval(() => {
+      refreshSosAlerts(true);
+    }, 5000);
+    return () => clearInterval(id);
+  }, [refreshSosAlerts]);
+
+  const activeSosCount = useMemo(
+    () => sosAlerts.filter((a) => a.status === 'ACTIVE').length,
+    [sosAlerts]
+  );
+
+  const updateSosStatus = useCallback(
+    async (id: string, status: SosStatus) => {
+      try {
+        const res = await fetch(`/api/sos/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.sos) {
+            setSosAlerts((prev) => prev.map((a) => (a.id === data.sos.id ? data.sos : a)));
+            setSelectedSos((prev) => (prev?.id === data.sos.id ? data.sos : prev));
+            addToast(`SOS ${data.sos.sosCode} marked ${status}`, 'success');
+          }
+        }
+      } catch {
+        addToast('Failed to update SOS status', 'error');
+      }
+    },
+    [addToast]
+  );
+
+  const deleteSosAlert = useCallback(
+    async (id: string) => {
+      try {
+        const res = await fetch(`/api/sos/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (res.ok) {
+          setSosAlerts((prev) => prev.filter((a) => a.id !== id));
+          setSelectedSos((prev) => (prev?.id === id ? null : prev));
+          if (knownSosIdsRef.current) knownSosIdsRef.current.delete(id);
+          addToast('SOS record deleted', 'info');
+        }
+      } catch {
+        addToast('Failed to delete SOS record', 'error');
+      }
+    },
+    [addToast]
+  );
+
+  const saveSosBackendUrl = useCallback(
+    async (url: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch('/api/sos/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sosBackendUrl: url }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          return { ok: false, error: data.error || 'Failed to save SOS backend URL' };
+        }
+        setSosBackendUrl(data.sosBackendUrl || '');
+        if (data.sync) {
+          setSosUpstreamStatus(data.sync.status);
+          setSosUpstreamError(data.sync.error || null);
+        }
+        await refreshSosAlerts(false);
+        return { ok: true };
+      } catch (err: any) {
+        return { ok: false, error: err?.message || 'Network error saving SOS backend URL' };
+      }
+    },
+    [refreshSosAlerts]
+  );
 
   // Filtered hotspots computation
   const filteredHotspots = useMemo<Hotspot[]>(() => {
@@ -294,8 +452,12 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
     if (activeFilter === 'wildfires' || activeFilter === 'Wildfire' || activeFilter === 'class_Wildfire') {
       return hotspots.filter((h) => h.classification === 'Wildfire');
     }
-    if (activeFilter === 'Gas Flare' || activeFilter === 'class_Gas Flare') {
-      return hotspots.filter((h) => h.classification === 'Gas Flare');
+    if (activeFilter === 'Gas Flare' || activeFilter === 'class_Gas Flare' || activeFilter === 'Persistent Industrial Thermal Source') {
+      return hotspots.filter(
+        (h) =>
+          h.classification === 'Gas Flare' ||
+          h.classification === 'Persistent Industrial Thermal Source'
+      );
     }
     if (activeFilter === 'Agricultural Burning' || activeFilter === 'class_Agricultural Burning') {
       return hotspots.filter((h) => h.classification === 'Agricultural Burning');
@@ -303,13 +465,27 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
     if (
       activeFilter === 'Mining/Furnace' ||
       activeFilter === 'class_Mining/Furnace' ||
-      activeFilter === 'Mining / Furnace Activity'
+      activeFilter === 'Mining / Furnace Activity' ||
+      activeFilter === 'Mining / Colliery Fire'
     ) {
       return hotspots.filter(
         (h) =>
           h.classification === 'Mining / Furnace Activity' ||
+          h.classification === 'Mining / Colliery Fire' ||
           (h.classification as string)?.toLowerCase().includes('mining') ||
           (h.classification as string)?.toLowerCase().includes('furnace')
+      );
+    }
+    if (
+      activeFilter === 'class_Other / Unverified' ||
+      activeFilter === 'Other / Unverified' ||
+      activeFilter === 'Other / Unknown Thermal Anomaly'
+    ) {
+      return hotspots.filter(
+        (h) =>
+          h.classification === 'Other / Unknown Thermal Anomaly' ||
+          (h.classification as string)?.toLowerCase().includes('unknown') ||
+          (h.classification as string)?.toLowerCase().includes('other')
       );
     }
     if (activeFilter === 'frequent' || activeFilter === 'persistent' || activeFilter === 'persistent_sources') {
@@ -461,8 +637,16 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
     const criticalAlerts = hotspots.filter(isActionableAlert).length;
     const abnormalSources = hotspots.filter((h) => h.status === 'ABNORMAL' || h.baselineRatio >= 2.0).length;
     const totalConf = hotspots.reduce((acc, h) => acc + h.confidence, 0);
-    const averageConfidence = totalEvents > 0 ? Math.round(totalConf / totalEvents) : 92;
+    const averageConfidence = totalEvents > 0 ? Math.round(totalConf / totalEvents) : 0;
     const totalFrp = hotspots.reduce((acc, h) => acc + h.frp, 0);
+
+    let lastSyncTime = 'Live';
+    try {
+      const parsed = new Date(ingestionMeta.ingestionTime);
+      if (!isNaN(parsed.getTime())) {
+        lastSyncTime = parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      }
+    } catch {}
 
     return {
       totalEvents,
@@ -472,9 +656,9 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
       abnormalSources,
       averageConfidence,
       totalFrp: Math.round(totalFrp * 10) / 10,
-      lastSyncTime: '18:57 IST',
+      lastSyncTime,
     };
-  }, [hotspots]);
+  }, [hotspots, ingestionMeta.ingestionTime]);
 
   // Dispatch modal
   const openDispatchModal = useCallback((hotspot?: Hotspot) => {
@@ -500,6 +684,22 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
       });
     }
   }, [mapInstance]);
+
+  const selectSos = useCallback(
+    (sos: SosAlert | null, flyTo: boolean = true) => {
+      setSelectedSos(sos);
+      if (sos && flyTo && mapInstance) {
+        mapInstance.flyTo({
+          center: [sos.longitude, sos.latitude],
+          zoom: 10.5,
+          pitch: 35,
+          essential: true,
+          duration: 1400,
+        });
+      }
+    },
+    [mapInstance]
+  );
 
   const flyToCoords = useCallback(
     (coords: [number, number], zoom: number = 8.5, pitch: number = 30) => {
@@ -736,6 +936,18 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
         chatMessages,
         isAITyping,
         sendChatMessage,
+
+        sosAlerts,
+        activeSosCount,
+        selectedSos,
+        sosBackendUrl,
+        sosUpstreamStatus,
+        sosUpstreamError,
+        selectSos,
+        refreshSosAlerts,
+        updateSosStatus,
+        deleteSosAlert,
+        saveSosBackendUrl,
       }}
     >
       {children}

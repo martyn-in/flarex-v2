@@ -4,7 +4,9 @@ export type ThermalClassification =
   | 'Wildfire'
   | 'Agricultural Burning'
   | 'Mining / Furnace Activity'
+  | 'Mining / Colliery Fire'
   | 'Persistent Industrial Thermal Source'
+  | 'Other / Unknown Thermal Anomaly'
   | 'Unknown / Requires Verification'
   | 'Unknown / Ambiguous';
 
@@ -267,7 +269,7 @@ export interface AIAssistantMessage {
 
 export interface DataSourceStatus {
   name: string;
-  type: 'Satellite Constellation' | 'GIS Context' | 'Land Cover' | 'Optical Verification' | 'AI Inference';
+  type: 'Satellite Constellation' | 'GIS Context' | 'Land Cover' | 'Optical Verification' | 'AI Inference' | 'Mobile HTTP Stream';
   status: 'Online' | 'Synchronized' | 'Ready' | 'Available';
   latency: string;
   description: string;
@@ -275,79 +277,27 @@ export interface DataSourceStatus {
   lastSync: string;
 }
 
-// Judge Demo sequence — ordered steps for guided walkthrough
-export interface JudgeDemoStep {
-  stepNumber: number;
-  title: string;
-  description: string;
-  hotspotId: string | null;
-  panelModule: string | null;
-  highlight: 'behaviour' | 'fingerprint' | 'why' | 'comparison' | 'benchmark' | 'whatif' | null;
-}
+export type SosStatus = 'ACTIVE' | 'ACKNOWLEDGED' | 'DISPATCHED' | 'RESOLVED';
 
-export const JUDGE_DEMO_STEPS: JudgeDemoStep[] = [
-  {
-    stepNumber: 1,
-    title: 'Normal Persistent Industrial Flare',
-    description: 'Jamnagar Refinery: FRP 112 MW, operating within its 30-day baseline of 108 MW. Behaviour: NORMAL. No emergency. Alert suppressed.',
-    hotspotId: 'FLX-JMN-004',
-    panelModule: 'Why?',
-    highlight: 'fingerprint',
-  },
-  {
-    stepNumber: 2,
-    title: 'Same Facility — Abnormal Thermal Spike',
-    description: 'Same refinery, same coordinates, same land cover. FRP now 382 MW — 3.54× above baseline. Robust Z-score: 8.4. Behaviour: EXTREME. ESCALATE FOR VERIFICATION.',
-    hotspotId: 'FLX-JMN-ABN',
-    panelModule: 'Why?',
-    highlight: 'behaviour',
-  },
-  {
-    stepNumber: 3,
-    title: 'Wildfire — Natural Origin Confirmed',
-    description: 'Simlipal Biosphere Reserve: 140 MW, 18 km from any industrial structure, dense forest land cover, 1/30 days recurrence. Wildfire classification: 96% model score.',
-    hotspotId: 'FLX-SMP-007',
-    panelModule: 'Why?',
-    highlight: 'why',
-  },
-  {
-    stepNumber: 4,
-    title: 'Agricultural Burning — Seasonal Pattern',
-    description: 'Sangrur Punjab: 32 MW, cropland land cover, 2/30 days recurrence. Classic post-harvest stubble burn signature. Medium risk, low urgency.',
-    hotspotId: 'FLX-PUN-008',
-    panelModule: 'Why?',
-    highlight: 'why',
-  },
-  {
-    stepNumber: 5,
-    title: 'Mining / Coal Fire — Persistent Source',
-    description: 'Jharia Coalfield: 58 MW, 29/30 days recurrence, persistent sub-surface coal combustion within baseline. NORMAL behaviour for this known persistent thermal source.',
-    hotspotId: 'FLX-JHR-005',
-    panelModule: 'Why?',
-    highlight: 'fingerprint',
-  },
-  {
-    stepNumber: 6,
-    title: 'Model Benchmark & Ablation Study',
-    description: 'Benchmark comparison: Thermal-only vs +Geospatial vs +Temporal vs Full FLAREX. Key question: what does facility historical behaviour add?',
-    hotspotId: null,
-    panelModule: 'data_model',
-    highlight: 'benchmark',
-  },
-  {
-    stepNumber: 7,
-    title: 'False-Alarm Suppression Proof',
-    description: 'Persistent source suppression rate, industrial abnormal event recall, FP/FN/abstention rates on the curated SIH evaluation dataset.',
-    hotspotId: null,
-    panelModule: 'data_model',
-    highlight: 'comparison',
-  },
-  {
-    stepNumber: 8,
-    title: 'What-If Sandbox',
-    description: 'Change FRP from 112 → 382 MW on the same Jamnagar facility. Watch the system transition from NORMAL → EXTREME without changing any other parameter.',
-    hotspotId: null,
-    panelModule: 'whatif',
-    highlight: 'whatif',
-  },
-];
+export interface SosAlert {
+  id: string;
+  externalId?: string | null;
+  sosCode: string;
+  senderName: string;
+  phone?: string | null;
+  deviceId?: string | null;
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number | null;
+  locationName: string;
+  emergencyType: string;
+  severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW';
+  message: string;
+  batteryPct?: number | null;
+  mediaUrl?: string | null;
+  status: SosStatus;
+  source: string;
+  createdAt: string;
+  acknowledgedAt?: string | null;
+  resolvedAt?: string | null;
+}

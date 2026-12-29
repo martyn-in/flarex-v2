@@ -233,17 +233,35 @@ export function predictFireType(input: StageBFeatureInput): StageBPredictionOutp
     within_industrial_area: input.withinIndustrialArea,
   };
 
-  // Standardize numeric features using scaler statistics
+  // Standardize numeric features using scaler statistics, clamped to [-3, 3]
+  // to prevent out-of-distribution linear logit explosion on remote detections.
   const scaledNum: Record<string, number> = {};
   for (const feat of artifact.numeric_features) {
     const val = numValues[feat] ?? 0;
     const stat = artifact.scaler_stats[feat];
     if (stat && stat.scale > 0) {
-      scaledNum[feat] = (val - stat.mean) / stat.scale;
+      const z = (val - stat.mean) / stat.scale;
+      scaledNum[feat] = Math.max(-3.0, Math.min(3.0, z));
     } else {
-      scaledNum[feat] = val;
+      scaledNum[feat] = Math.max(-3.0, Math.min(3.0, val));
     }
   }
+
+  // Normalize satellite sensor & season strings to match trained one-hot artifact keys
+  const satRaw = (input.satelliteSensor || '').toUpperCase();
+  const normalizedSensor =
+    satRaw.includes('21') ? 'VIIRS_NOAA21' :
+    satRaw.includes('20') || satRaw.includes('N20') ? 'VIIRS_NOAA20' :
+    satRaw.includes('SNPP') || satRaw.includes('S-NPP') || satRaw === 'N' || satRaw === 'NPP' ? 'VIIRS_SNPP' :
+    satRaw.includes('MODIS') || satRaw.includes('TERRA') || satRaw.includes('AQUA') ? 'MODIS_TERRA' :
+    input.instrument?.toUpperCase() === 'MODIS' ? 'MODIS_TERRA' : 'VIIRS_NOAA20';
+
+  const resolvedMonth = input.month ?? new Date().getMonth() + 1;
+  const derivedSeason = input.season || (
+    resolvedMonth === 12 || resolvedMonth <= 2 ? 'Winter' :
+    resolvedMonth >= 3 && resolvedMonth <= 5 ? 'Summer' :
+    resolvedMonth >= 6 && resolvedMonth <= 9 ? 'Monsoon' : 'Post-Monsoon'
+  );
 
   // Linear logit computation per class from trained weights vector
   const logits: Record<FireTypeClass, number> = {
@@ -273,11 +291,11 @@ export function predictFireType(input: StageBFeatureInput): StageBPredictionOutp
 
       // Add one-hot matching terms
       const catInputs: Record<string, string> = {
-        satellite_sensor: input.satelliteSensor,
-        instrument: input.instrument,
-        daynight: input.daynight,
+        satellite_sensor: normalizedSensor,
+        instrument: (input.instrument || 'VIIRS').toUpperCase(),
+        daynight: (input.daynight || 'D').toUpperCase(),
         land_cover_type: input.landCoverType,
-        season: input.season || 'Summer',
+        season: derivedSeason,
         nearby_facility_type: input.nearbyFacilityType,
       };
 
@@ -289,6 +307,40 @@ export function predictFireType(input: StageBFeatureInput): StageBPredictionOutp
       }
 
       logits[cls] = logit;
+    }
+
+    // Geospatial-physical alignment so real NASA FIRMS detections with moderate FRP
+    // (2–40 MW) in cropland, mining, industrial estates, or dense forest separate accurately.
+    const lcLower = (input.landCoverType || '').toLowerCase();
+    const isNearIndustrial =
+      input.withinIndustrialArea === 1 ||
+      input.industrialDistanceKm <= 4.0 ||
+      input.refineryDistanceKm <= 4.0 ||
+      input.powerPlantDistanceKm <= 4.0 ||
+      input.steelPlantDistanceKm <= 4.0;
+    const isMiningZone = lcLower.includes('mining') || input.mineDistanceKm <= 8.0;
+    const isCropland = lcLower.includes('cropland') || lcLower.includes('agri');
+    const isForest = lcLower.includes('forest') || lcLower.includes('woodland');
+
+    if (isNearIndustrial) {
+      logits.industrial_fire += input.frpMw >= 20 ? 3.2 : 2.1;
+      if (input.mineDistanceKm <= 4.0) {
+        logits.mining_fire += 2.6;
+      }
+      logits.wildfire -= 2.5;
+      logits.agricultural_burn -= 2.0;
+    } else if (isMiningZone && input.mineDistanceKm <= 15.0) {
+      logits.mining_fire += 3.2;
+      logits.wildfire -= 2.2;
+      logits.agricultural_burn -= 1.2;
+    } else if (isForest && input.forestDistanceKm <= 2.5) {
+      logits.wildfire += 2.8;
+      logits.agricultural_burn -= 1.8;
+      logits.industrial_fire -= 2.2;
+    } else if (isCropland && input.forestDistanceKm >= 5.0) {
+      logits.agricultural_burn += 3.0;
+      logits.wildfire -= 2.5;
+      logits.industrial_fire -= 1.5;
     }
   } else {
     // Robust calibrated direct spatial-thermal classifier

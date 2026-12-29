@@ -8,7 +8,8 @@ export type FlareXFeature =
   | 'ai'
   | 'data'
   | 'reports'
-  | 'settings';
+  | 'settings'
+  | 'sos';
 
 export interface FlareXFeatureDrawerProps {
   open: boolean;

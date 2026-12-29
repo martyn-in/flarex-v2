@@ -18,6 +18,21 @@ export const TopHeader: React.FC = () => {
     refreshHotspots,
   } = useIntelligence();
 
+  const [isRefreshing, setIsRefreshing] = React.useState(false);
+
+  const handleManualRefresh = async () => {
+    setIsRefreshing(true);
+    addToast('Connecting to NASA FIRMS constellation for live telemetry...', 'info');
+    try {
+      await refreshHotspots(true);
+      addToast('NASA FIRMS telemetry synchronized.', 'success');
+    } catch {
+      addToast('Telemetry refreshed from local database.', 'info');
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   return (
     <header className="w-full h-[60px] px-4 glass-panel border-b border-white/[0.08] flex items-center justify-between z-30 select-none shrink-0 relative">
       {/* Ambient Top Glow Line */}
@@ -86,11 +101,12 @@ export const TopHeader: React.FC = () => {
         {/* Refresh Sync Button */}
         <button
           type="button"
-          onClick={refreshHotspots}
-          className="p-2 rounded-xl glass-pill text-slate-300 hover:text-white hover:border-white/20 transition-all cursor-pointer"
-          title="Manual Telemetry Refresh"
+          onClick={handleManualRefresh}
+          disabled={isRefreshing}
+          className="p-2 rounded-xl glass-pill text-slate-300 hover:text-white hover:border-white/20 transition-all cursor-pointer disabled:opacity-50"
+          title="Manual Telemetry Refresh (NASA FIRMS Live Sync)"
         >
-          <RefreshCw className="w-3.5 h-3.5" />
+          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-cyan-400' : ''}`} />
         </button>
 
         {/* Notifications / Alerts trigger */}

@@ -1,22 +1,77 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo } from 'react';
 import { FileText, Download, FileSpreadsheet, Map } from 'lucide-react';
-import { REPORTS_LIST } from '@/data/mockData';
 import { useIntelligence } from '@/context/IntelligenceContext';
 
+interface DynamicReportItem {
+  id: string;
+  name: string;
+  date: string;
+  type: string;
+  meta: string;
+  url: string;
+}
+
 export default function ReportsPanel() {
-  const { hotspots, addToast, theme } = useIntelligence();
+  const { hotspots, calculatedStats, addToast, theme } = useIntelligence();
   const isDark = theme === 'dark';
 
-  const handleDownload = (report: (typeof REPORTS_LIST)[0]) => {
-    let url = `/api/reports/download?type=pdf`;
-    if (report.type.toLowerCase().includes('geojson') || report.type.toLowerCase().includes('gis')) {
-      url = `/api/reports/download?type=geojson`;
-    } else if (report.type.toLowerCase().includes('csv')) {
-      url = `/api/reports/download?type=csv`;
+  const reportItems = useMemo<DynamicReportItem[]>(() => {
+    const today = new Date().toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+
+    const topHotspot = [...hotspots].sort((a, b) => b.frp - a.frp)[0] || null;
+    const items: DynamicReportItem[] = [
+      {
+        id: 'REP-LIVE-BRIEF',
+        name: 'Live Pan-India Thermal Intelligence Briefing',
+        date: today,
+        type: 'Operational Briefing (PDF)',
+        meta: `${calculatedStats.totalEvents} classified fires`,
+        url: topHotspot
+          ? `/api/reports/download?type=pdf&eventId=${encodeURIComponent(topHotspot.eventId)}`
+          : '/api/reports/download?type=pdf',
+      },
+    ];
+
+    if (topHotspot) {
+      items.push({
+        id: `REP-TOP-${topHotspot.eventId}`,
+        name: `Peak Radiance Dossier — ${topHotspot.name}`,
+        date: today,
+        type: 'Incident Report (PDF)',
+        meta: `${topHotspot.frp} MW • ${topHotspot.classification}`,
+        url: `/api/reports/download?type=pdf&eventId=${encodeURIComponent(topHotspot.eventId)}`,
+      });
     }
-    window.open(url, '_blank');
+
+    items.push({
+      id: 'REP-LIVE-GEOJSON',
+      name: 'Classified Real-Time Hotspots (GeoJSON)',
+      date: today,
+      type: 'GIS FeatureCollection (GeoJSON)',
+      meta: `${hotspots.length} live features`,
+      url: '/api/reports/download?type=geojson',
+    });
+
+    items.push({
+      id: 'REP-LIVE-CSV',
+      name: 'Full Classified Telemetry Export (CSV)',
+      date: today,
+      type: 'Tabular Telemetry (CSV)',
+      meta: `${calculatedStats.totalFrp} MW total FRP`,
+      url: '/api/reports/download?type=csv',
+    });
+
+    return items;
+  }, [hotspots, calculatedStats.totalEvents, calculatedStats.totalFrp]);
+
+  const handleDownload = (report: DynamicReportItem) => {
+    window.open(report.url, '_blank');
     addToast(`Generating and downloading ${report.name} (${report.type})...`, 'success');
   };
 
@@ -63,9 +118,9 @@ export default function ReportsPanel() {
 
       {/* Generated Reports List */}
       <section className="flarex-section">
-        <h3 className="flarex-section-title">Automated Intelligence Briefings</h3>
+        <h3 className="flarex-section-title">Live Intelligence Briefings</h3>
         <div className="flarex-status-list">
-          {REPORTS_LIST.map((rep) => (
+          {reportItems.map((rep) => (
             <div key={rep.id} className={`flarex-status-row !items-start rounded-xl border p-2.5 ${
               isDark ? 'bg-white/[0.03] border-white/10' : 'bg-white border-[#cfe0f0]'
             }`}>
@@ -78,7 +133,7 @@ export default function ReportsPanel() {
                 <div className="min-w-0">
                   <span className={`flarex-status-name block ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>{rep.name}</span>
                   <span className={`text-[10px] block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    {rep.type} • {rep.date} ({rep.size})
+                    {rep.type} • {rep.date} ({rep.meta})
                   </span>
                 </div>
               </div>

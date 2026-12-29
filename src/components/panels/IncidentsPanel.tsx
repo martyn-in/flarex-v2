@@ -6,26 +6,53 @@ import { useIntelligence } from '@/context/IntelligenceContext';
 import { Hotspot } from '@/types';
 
 const CLASS_DEFS = [
-  { label: 'Industrial Fire',     color: '#dc2626', dot: 'bg-red-500' },
-  { label: 'Gas Flare',           color: '#ea580c', dot: 'bg-orange-500' },
-  { label: 'Wildfire',            color: '#16a34a', dot: 'bg-green-600' },
-  { label: 'Agricultural Burning',color: '#ca8a04', dot: 'bg-yellow-600' },
-  { label: 'Mining/Furnace',      color: '#9333ea', dot: 'bg-purple-500' },
+  { label: 'Industrial Fire', color: '#dc2626', dot: 'bg-red-500' },
+  { label: 'Gas Flare / Persistent', color: '#ea580c', dot: 'bg-orange-500' },
+  { label: 'Wildfire', color: '#16a34a', dot: 'bg-green-600' },
+  { label: 'Agricultural Burning', color: '#ca8a04', dot: 'bg-yellow-600' },
+  { label: 'Mining/Furnace', color: '#9333ea', dot: 'bg-purple-500' },
+  { label: 'Other / Unverified', color: '#06b6d4', dot: 'bg-cyan-500' },
 ] as const;
 
 export const matchClassification = (hClass: string, label: string) => {
+  if (label === 'Gas Flare / Persistent' || label === 'Gas Flare') {
+    return hClass === 'Gas Flare' || hClass === 'Persistent Industrial Thermal Source';
+  }
   if (label === 'Mining/Furnace' || label === 'Mining / Furnace Activity') {
     return (
       hClass === 'Mining/Furnace' ||
       hClass === 'Mining / Furnace Activity' ||
+      hClass === 'Mining / Colliery Fire' ||
       hClass?.toLowerCase().includes('mining') ||
       hClass?.toLowerCase().includes('furnace')
+    );
+  }
+  if (label === 'Other / Unverified') {
+    return (
+      hClass === 'Other / Unknown Thermal Anomaly' ||
+      hClass?.toLowerCase().includes('unknown') ||
+      hClass?.toLowerCase().includes('other')
     );
   }
   return hClass === label;
 };
 
-type ClassName = typeof CLASS_DEFS[number]['label'] | 'All' | 'Fires' | 'Abnormal' | 'Critical';
+function formatIncidentTime(ts: string) {
+  if (!ts) return '';
+  try {
+    if (ts.includes('T')) {
+      const timePart = ts.split('T')[1].slice(0, 5);
+      return `${timePart} UTC`;
+    }
+    if (ts.includes(' ')) {
+      const timePart = ts.split(' ')[1].slice(0, 5);
+      return `${timePart} IST`;
+    }
+    return ts;
+  } catch {
+    return ts;
+  }
+}
 
 export default function IncidentsPanel() {
   const { hotspots, selectedHotspot, selectHotspot, addToast, formatTemp, theme, flyToCoords, fitBoundsToHotspots } = useIntelligence();
@@ -69,11 +96,10 @@ export default function IncidentsPanel() {
           placeholder="Filter by facility, SEZ, or Event ID..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className={`w-full pl-9 pr-3 py-2 rounded-xl text-[11px] focus:outline-none transition-colors border ${
-            isDark
-              ? 'text-white bg-black/40 border-white/10 focus:border-[#ff5533] placeholder-slate-500'
-              : 'text-[#0c2340] bg-white border-[#cfe0f0] focus:border-[#0284c7] placeholder-slate-400'
-          }`}
+          className={`w-full pl-9 pr-3 py-2 rounded-xl text-[11px] focus:outline-none transition-colors border ${isDark
+            ? 'text-white bg-black/40 border-white/10 focus:border-[#ff5533] placeholder-slate-500'
+            : 'text-[#0c2340] bg-white border-[#cfe0f0] focus:border-[#0284c7] placeholder-slate-400'
+            }`}
         />
       </div>
 
@@ -84,10 +110,10 @@ export default function IncidentsPanel() {
             tab === 'All'
               ? hotspots.length
               : tab === 'Fires'
-              ? hotspots.filter((h) => h.classification === 'Industrial Fire').length
-              : tab === 'Abnormal'
-              ? hotspots.filter((h) => h.status === 'ABNORMAL' || h.baselineRatio >= 1.8).length
-              : hotspots.filter((h) => h.severity === 'critical').length;
+                ? hotspots.filter((h) => h.classification === 'Industrial Fire').length
+                : tab === 'Abnormal'
+                  ? hotspots.filter((h) => h.status === 'ABNORMAL' || h.baselineRatio >= 1.8).length
+                  : hotspots.filter((h) => h.severity === 'critical').length;
 
           const isActive = filterType === tab;
 
@@ -96,13 +122,12 @@ export default function IncidentsPanel() {
               key={tab}
               type="button"
               onClick={() => setFilterType(tab)}
-              className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer border ${
-                isActive
-                  ? 'bg-[#ff5533] border-[#ff7a45] text-white font-bold shadow-[0_0_8px_rgba(255,85,45,0.35)]'
-                  : isDark
+              className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer border ${isActive
+                ? 'bg-[#ff5533] border-[#ff7a45] text-white font-bold shadow-[0_0_8px_rgba(255,85,45,0.35)]'
+                : isDark
                   ? 'bg-white/5 border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
                   : 'bg-white border-[#cfe0f0] text-[#4e6b8c] hover:text-[#0c2340] hover:bg-[#f0f5fa]'
-              }`}
+                }`}
             >
               <span>{tab}</span>
               <span className="text-[9px] opacity-80 font-mono">({count})</span>
@@ -113,16 +138,14 @@ export default function IncidentsPanel() {
 
       {/* Classification Breakdown */}
       <div
-        className={`rounded-2xl border overflow-hidden ${
-          isDark ? 'border-white/10 bg-white/[0.03]' : 'border-[#cfe0f0] bg-white'
-        }`}
+        className={`rounded-2xl border overflow-hidden ${isDark ? 'border-white/10 bg-white/[0.03]' : 'border-[#cfe0f0] bg-white'
+          }`}
       >
         <button
           type="button"
           onClick={() => setClassExpanded((v) => !v)}
-          className={`w-full flex items-center justify-between px-3 py-2 text-[10px] font-bold uppercase tracking-widest transition-colors ${
-            isDark ? 'text-slate-300 hover:text-white' : 'text-[#4e6b8c] hover:text-[#0c2340]'
-          }`}
+          className={`w-full flex items-center justify-between px-3 py-2 text-[10px] font-bold uppercase tracking-widest transition-colors ${isDark ? 'text-slate-300 hover:text-white' : 'text-[#4e6b8c] hover:text-[#0c2340]'
+            }`}
         >
           <span>Classification</span>
           {classExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -134,13 +157,12 @@ export default function IncidentsPanel() {
             <button
               type="button"
               onClick={() => { setClassFilter(null); }}
-              className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-xl text-[10px] font-semibold border transition-all cursor-pointer ${
-                classFilter === null
-                  ? 'bg-[#ff5533] border-[#ff7a45] text-white shadow-[0_0_8px_rgba(255,85,45,0.35)]'
-                  : isDark
+              className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-xl text-[10px] font-semibold border transition-all cursor-pointer ${classFilter === null
+                ? 'bg-[#ff5533] border-[#ff7a45] text-white shadow-[0_0_8px_rgba(255,85,45,0.35)]'
+                : isDark
                   ? 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:text-white'
                   : 'bg-white border-[#cfe0f0] text-[#4e6b8c] hover:bg-[#f0f5fa] hover:text-[#0c2340]'
-              }`}
+                }`}
             >
               <span>All Classes</span>
               <span className="font-mono text-[9px] opacity-80">({hotspots.length})</span>
@@ -165,13 +187,12 @@ export default function IncidentsPanel() {
                       }
                     }
                   }}
-                  className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-xl text-[10px] font-semibold border transition-all cursor-pointer ${
-                    isActive
-                      ? 'border-transparent text-white'
-                      : isDark
+                  className={`flex items-center justify-between w-full px-2.5 py-1.5 rounded-xl text-[10px] font-semibold border transition-all cursor-pointer ${isActive
+                    ? 'border-transparent text-white'
+                    : isDark
                       ? 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10 hover:text-white'
                       : 'bg-white border-[#cfe0f0] text-[#4e6b8c] hover:bg-[#f0f5fa] hover:text-[#0c2340]'
-                  }`}
+                    }`}
                   style={isActive ? { background: cls.color, borderColor: cls.color, boxShadow: `0 0 10px ${cls.color}55` } : {}}
                 >
                   <span className="flex items-center gap-2">
@@ -227,19 +248,18 @@ export default function IncidentsPanel() {
               <div
                 key={incident.id}
                 onClick={() => handleIncidentClick(incident)}
-                className={`flarex-status-row !p-3 flex-col !items-stretch gap-2 transition-all cursor-pointer rounded-2xl border ${
-                  isSelected
-                    ? isDark
-                      ? '!border-[#ff5533] !bg-[#ff5533]/15 shadow-[0_0_12px_rgba(255,85,45,0.2)]'
-                      : '!border-[#0284c7] !bg-[#e0f2fe]'
-                    : isCritical
+                className={`flarex-status-row !p-3 flex-col !items-stretch gap-2 transition-all cursor-pointer rounded-2xl border ${isSelected
+                  ? isDark
+                    ? '!border-[#ff5533] !bg-[#ff5533]/15 shadow-[0_0_12px_rgba(255,85,45,0.2)]'
+                    : '!border-[#0284c7] !bg-[#e0f2fe]'
+                  : isCritical
                     ? isDark
                       ? 'border-red-500/30 bg-red-500/5 hover:bg-red-500/10'
                       : 'border-red-200 bg-red-50/40 hover:bg-red-50/70'
                     : isDark
-                    ? 'border-white/10 bg-white/[0.03] hover:bg-white/[0.07]'
-                    : 'border-[#cfe0f0] bg-white hover:bg-[#f8fbfe]'
-                }`}
+                      ? 'border-white/10 bg-white/[0.03] hover:bg-white/[0.07]'
+                      : 'border-[#cfe0f0] bg-white hover:bg-[#f8fbfe]'
+                  }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -250,11 +270,11 @@ export default function IncidentsPanel() {
                       {incident.eventId}
                     </span>
                     <span className={`text-[10px] font-semibold truncate ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
-                      {incident.nearestFacility.name}
+                      {incident.name}
                     </span>
                   </div>
                   <span className={`font-mono text-[9px] shrink-0 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                    {incident.timestamp.split(' ')[1]} IST
+                    {formatIncidentTime(incident.timestamp)}
                   </span>
                 </div>
 
@@ -269,9 +289,8 @@ export default function IncidentsPanel() {
                   </div>
                   <div className="flex items-center gap-2">
                     {incident.baselineRatio >= 1.5 && (
-                      <span className={`text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded border ${
-                        isDark ? 'text-red-300 bg-red-500/20 border-red-500/30' : 'text-red-700 bg-red-100 border-red-200'
-                      }`}>
+                      <span className={`text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded border ${isDark ? 'text-red-300 bg-red-500/20 border-red-500/30' : 'text-red-700 bg-red-100 border-red-200'
+                        }`}>
                         {incident.baselineRatio}× baseline
                       </span>
                     )}
@@ -279,9 +298,8 @@ export default function IncidentsPanel() {
                   </div>
                 </div>
 
-                <div className={`flex items-center justify-between text-[9.5px] pt-1.5 border-t ${
-                  isDark ? 'border-white/10 text-slate-400' : 'border-[#cfe0f0] text-slate-600'
-                }`}>
+                <div className={`flex items-center justify-between text-[9.5px] pt-1.5 border-t ${isDark ? 'border-white/10 text-slate-400' : 'border-[#cfe0f0] text-slate-600'
+                  }`}>
                   <span className="flex items-center gap-1 truncate max-w-[200px]">
                     <MapPin size={11} className="text-[#ff5533] shrink-0" />
                     {incident.location}

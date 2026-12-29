@@ -34,6 +34,104 @@ import {
 } from 'recharts';
 import { useIntelligence } from '../context/IntelligenceContext';
 
+const INVESTIGATION_TABS = [
+  { id: 'Why?', label: 'Why?' },
+  { id: 'History', label: 'History' },
+  { id: 'AI Probabilities', label: 'AI Probs' },
+  { id: 'Sentinel-2', label: 'Sentinel-2' },
+  { id: 'Overview', label: 'Overview' },
+] as const;
+
+function formatDetectionTime(ts: string) {
+  if (!ts) return 'Live Stream';
+  try {
+    const d = new Date(ts.includes('T') ? ts : ts.replace(' ', 'T') + 'Z');
+    if (isNaN(d.getTime())) return ts;
+    const day = d.getUTCDate();
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const month = months[d.getUTCMonth()];
+    const year = d.getUTCFullYear();
+    const hours = String(d.getUTCHours()).padStart(2, '0');
+    const mins = String(d.getUTCMinutes()).padStart(2, '0');
+    return `${day} ${month} ${year}, ${hours}:${mins} UTC`;
+  } catch {
+    return ts;
+  }
+}
+
+function getClassificationConfig(classification: string) {
+  if (classification === 'Industrial Fire') {
+    return {
+      dotBg: 'bg-red-500',
+      dotHex: '#dc2626',
+      textClass: 'text-red-400',
+      badgeClass: 'bg-red-500/20 text-red-400 border-red-500/40',
+      iconColor: 'text-red-500',
+    };
+  }
+  if (classification === 'Gas Flare' || classification === 'Persistent Industrial Thermal Source') {
+    return {
+      dotBg: 'bg-orange-500',
+      dotHex: '#ea580c',
+      textClass: 'text-orange-400',
+      badgeClass: 'bg-orange-500/20 text-orange-400 border-orange-500/40',
+      iconColor: 'text-orange-500',
+    };
+  }
+  if (classification === 'Wildfire') {
+    return {
+      dotBg: 'bg-emerald-500',
+      dotHex: '#16a34a',
+      textClass: 'text-emerald-400',
+      badgeClass: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40',
+      iconColor: 'text-emerald-500',
+    };
+  }
+  if (classification === 'Agricultural Burning') {
+    return {
+      dotBg: 'bg-yellow-500',
+      dotHex: '#ca8a04',
+      textClass: 'text-yellow-400',
+      badgeClass: 'bg-yellow-500/20 text-yellow-400 border-yellow-500/40',
+      iconColor: 'text-yellow-500',
+    };
+  }
+  if (
+    classification === 'Mining / Furnace Activity' ||
+    classification === 'Mining / Colliery Fire' ||
+    classification?.toLowerCase().includes('mining') ||
+    classification?.toLowerCase().includes('furnace')
+  ) {
+    return {
+      dotBg: 'bg-purple-500',
+      dotHex: '#9333ea',
+      textClass: 'text-purple-400',
+      badgeClass: 'bg-purple-500/20 text-purple-400 border-purple-500/40',
+      iconColor: 'text-purple-500',
+    };
+  }
+  if (
+    classification === 'Other / Unknown Thermal Anomaly' ||
+    classification?.toLowerCase().includes('unknown') ||
+    classification?.toLowerCase().includes('other')
+  ) {
+    return {
+      dotBg: 'bg-cyan-500',
+      dotHex: '#06b6d4',
+      textClass: 'text-cyan-400',
+      badgeClass: 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40',
+      iconColor: 'text-cyan-500',
+    };
+  }
+  return {
+    dotBg: 'bg-[#ff5533]',
+    dotHex: '#ff5533',
+    textClass: 'text-[#ff9977]',
+    badgeClass: 'bg-[#ff5533]/20 text-[#ff9977] border-[#ff5533]/40',
+    iconColor: 'text-[#ff5533]',
+  };
+}
+
 export const RightIncidentPanel: React.FC = () => {
   const {
     selectedHotspot,
@@ -59,6 +157,7 @@ export const RightIncidentPanel: React.FC = () => {
   const isCritical = selectedHotspot.severity === 'critical' || selectedHotspot.status === 'CRITICAL_FIRE';
   const isNormalFlare = selectedHotspot.classification === 'Gas Flare' && selectedHotspot.status === 'NORMAL';
   const isWildfire = selectedHotspot.classification === 'Wildfire';
+  const classConfig = getClassificationConfig(selectedHotspot.classification);
 
   const severityBadgeClass =
     isCritical
@@ -120,21 +219,13 @@ export const RightIncidentPanel: React.FC = () => {
           <div className="flex items-center gap-1.5">
             <span className="relative flex h-2.5 w-2.5">
               {isCritical && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${classConfig.dotBg} opacity-75`} />
               )}
               <span
-                className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-                  isCritical
-                    ? 'bg-red-500'
-                    : isNormalFlare
-                    ? 'bg-emerald-500'
-                    : 'bg-[#ff5533]'
-                }`}
+                className={`relative inline-flex rounded-full h-2.5 w-2.5 ${classConfig.dotBg}`}
               />
             </span>
-            <span className={`text-[10px] font-extrabold tracking-wider uppercase ${
-              isDark ? 'text-[#ff9977]' : 'text-[#0284c7]'
-            }`}>
+            <span className={`text-[10px] font-extrabold tracking-wider uppercase ${classConfig.textClass}`}>
               {selectedHotspot.classification.toUpperCase()}
             </span>
           </div>
@@ -158,8 +249,11 @@ export const RightIncidentPanel: React.FC = () => {
           <h2 className={`text-[16px] font-black leading-tight flex items-center gap-1.5 ${
             isDark ? 'text-[#fef8f6]' : 'text-[#0c2340]'
           }`}>
-            {isCritical && <Flame className="w-4.5 h-4.5 text-red-500 shrink-0 animate-pulse" />}
-            {isWildfire && <Trees className="w-4.5 h-4.5 text-amber-500 shrink-0" />}
+            {isWildfire ? (
+              <Trees className={`w-4.5 h-4.5 ${classConfig.iconColor} shrink-0`} />
+            ) : (
+              <Flame className={`w-4.5 h-4.5 ${classConfig.iconColor} shrink-0 ${isCritical ? 'animate-pulse' : ''}`} />
+            )}
             <span>{selectedHotspot.classification}</span>
           </h2>
           <div className="flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold font-mono border bg-emerald-500/15 border-emerald-500/30 text-emerald-400">
@@ -195,10 +289,14 @@ export const RightIncidentPanel: React.FC = () => {
           <div className="flex items-center justify-between">
             <span className={`flex items-center gap-1 font-medium ${isDark ? 'text-[#d1b8af]' : 'text-[#4e6b8c]'}`}>
               <Building2 className="w-3.5 h-3.5 text-[#ff5533] shrink-0" />
-              {selectedHotspot.nearestFacility.distance} from {selectedHotspot.nearestFacility.name.split(' ')[0]}
+              {selectedHotspot.nearestFacility.distanceMeters <= 3000
+                ? `${selectedHotspot.nearestFacility.distance} from ${selectedHotspot.nearestFacility.name}`
+                : `Non-industrial sector (${(selectedHotspot.nearestFacility.distanceMeters / 1000).toFixed(0)} km to industry)`}
             </span>
             <span className={`font-mono text-[10px] font-bold ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
-              {selectedHotspot.nearestFacility.distance}
+              {selectedHotspot.nearestFacility.distanceMeters <= 3000
+                ? selectedHotspot.nearestFacility.distance
+                : 'Isolated'}
             </span>
           </div>
 
@@ -329,12 +427,12 @@ export const RightIncidentPanel: React.FC = () => {
         <div className={`border rounded-xl p-2.5 flex flex-col justify-between ${
           isDark ? 'bg-[rgba(20,10,7,0.8)] border-[rgba(255,106,61,0.2)]' : 'bg-[#f8fbfe] border-[#cfe0f0]'
         }`}>
-          <div className="flex items-center justify-between">
-            <span className={`text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-[#a3928c]' : 'text-[#4e6b8c]'}`}>
+          <div className="flex items-center justify-between gap-1">
+            <span className={`text-[10px] font-bold uppercase tracking-wider shrink-0 ${isDark ? 'text-[#a3928c]' : 'text-[#4e6b8c]'}`}>
               Recurrence
             </span>
-            <span className="text-[9.5px] font-mono text-purple-400 font-bold">
-              {selectedHotspot.persistenceDays}
+            <span className="text-[9.5px] font-mono text-purple-400 font-bold whitespace-nowrap shrink-0">
+              {selectedHotspot.persistenceDays ? selectedHotspot.persistenceDays.replace(' days', 'd') : `${selectedHotspot.persistenceScore} / 100`}
             </span>
           </div>
           <div className="mt-1 flex items-baseline gap-1">
@@ -347,17 +445,17 @@ export const RightIncidentPanel: React.FC = () => {
       </div>
 
       {/* 3. INVESTIGATION TABS */}
-      <div className={`flex rounded-xl p-1 border gap-1 shrink-0 min-h-[38px] items-center overflow-x-auto ${
+      <div className={`flex rounded-xl p-1 border gap-1 shrink-0 min-h-[38px] items-center overflow-x-auto scrollbar-none [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] ${
         isDark ? 'bg-black/40 border-[rgba(255,106,61,0.2)]' : 'bg-[#f0f5fa] border-[#cfe0f0]'
       }`}>
-        {(['Why?', 'History', 'AI Probabilities', 'Sentinel-2', 'Overview'] as const).map((tab) => {
-          const isActive = activeTab === tab;
+        {INVESTIGATION_TABS.map((tab) => {
+          const isActive = activeTab === tab.id;
           return (
             <button
-              key={tab}
+              key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab)}
-              className={`flex-1 py-1.5 px-2 rounded-lg text-[10.5px] transition-all duration-150 cursor-pointer whitespace-nowrap text-center font-extrabold shrink-0 min-h-[28px] flex items-center justify-center border ${
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex-1 py-1.5 px-1 rounded-lg text-[9.5px] transition-all duration-150 cursor-pointer whitespace-nowrap text-center font-extrabold shrink-0 min-h-[28px] flex items-center justify-center border ${
                 isActive
                   ? 'bg-[#ff5533] text-white border-[#ff7a45] shadow-[0_0_10px_rgba(255,85,45,0.4)]'
                   : isDark
@@ -365,7 +463,7 @@ export const RightIncidentPanel: React.FC = () => {
                   : 'bg-white text-[#4e6b8c] border-[#cfe0f0] hover:bg-[#e0f2fe] hover:text-[#0c2340]'
               }`}
             >
-              {tab}
+              {tab.label}
             </button>
           );
         })}
@@ -378,16 +476,16 @@ export const RightIncidentPanel: React.FC = () => {
           <div className={`border rounded-2xl p-3 flex flex-col gap-2 ${
             isDark ? 'bg-[rgba(20,10,7,0.85)] border-[rgba(255,106,61,0.2)]' : 'bg-white border-[#cfe0f0]'
           }`}>
-            <div className={`flex items-center justify-between pb-1.5 border-b ${
+            <div className={`flex items-center justify-between pb-1.5 border-b gap-1.5 ${
               isDark ? 'border-[rgba(255,106,61,0.15)]' : 'border-[#cfe0f0]'
             }`}>
-              <div className="flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-[#ff5533]" />
-                <span className={`text-[11.5px] font-extrabold ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
-                  Multi-Source Evidence Fusion
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Cpu className="w-3.5 h-3.5 text-[#ff5533] shrink-0" />
+                <span className={`text-[11px] font-extrabold truncate ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
+                  Evidence Fusion
                 </span>
               </div>
-              <span className="text-[9px] font-bold px-2 py-0.5 rounded-full border text-emerald-300 bg-emerald-500/20 border-emerald-500/30">
+              <span className="text-[8.5px] font-bold px-2 py-0.5 rounded-full border text-emerald-300 bg-emerald-500/20 border-emerald-500/30 whitespace-nowrap shrink-0">
                 Verified Rationale
               </span>
             </div>
@@ -400,12 +498,16 @@ export const RightIncidentPanel: React.FC = () => {
             </p>
 
             <div className="flex flex-col gap-1.5 mt-0.5">
-              {selectedHotspot.aiReasons.map((reason, idx) => (
-                <div key={idx} className={`flex items-start gap-1.5 text-[11px] ${isDark ? 'text-[#fef8f6]' : 'text-[#0c2340]'}`}>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                  <span className="leading-snug">{reason.text}</span>
-                </div>
-              ))}
+              {selectedHotspot.aiReasons.slice(0, 6).map((reason, idx) => {
+                const text = typeof reason === 'string' ? reason : reason?.text || (reason as any)?.description || '';
+                if (!text) return null;
+                return (
+                  <div key={idx} className={`flex items-start gap-1.5 text-[11px] ${isDark ? 'text-[#fef8f6]' : 'text-[#0c2340]'}`}>
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                    <span className="leading-snug">{text}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -644,7 +746,9 @@ export const RightIncidentPanel: React.FC = () => {
               <span className={`flex items-center gap-1.5 ${isDark ? 'text-[#d1b8af]' : 'text-[#4e6b8c]'}`}>
                 <Clock className="w-3.5 h-3.5" /> Detection Time
               </span>
-              <span className={`font-mono font-semibold ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>{selectedHotspot.timestamp}</span>
+              <span className={`font-mono font-semibold ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
+                {formatDetectionTime(selectedHotspot.timestamp)}
+              </span>
             </div>
             <div className="flex justify-between items-center text-[10.5px]">
               <span className={isDark ? 'text-[#d1b8af]' : 'text-[#4e6b8c]'}>GIS Coordinates</span>
@@ -660,7 +764,11 @@ export const RightIncidentPanel: React.FC = () => {
               isDark ? 'border-[rgba(255,106,61,0.15)]' : 'border-[#cfe0f0]'
             }`}>
               <span className={isDark ? 'text-[#d1b8af]' : 'text-[#4e6b8c]'}>Facility Proximity</span>
-              <span className={`font-bold ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>{selectedHotspot.nearestFacility.name}</span>
+              <span className={`font-bold ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
+                {selectedHotspot.nearestFacility.distanceMeters <= 3000
+                  ? selectedHotspot.nearestFacility.name
+                  : `${selectedHotspot.state} Regional Sector`}
+              </span>
             </div>
           </div>
         )}
@@ -692,7 +800,9 @@ export const RightIncidentPanel: React.FC = () => {
           }`}>
             <span className={`text-[9px] block font-semibold ${isDark ? 'text-[#a3928c]' : 'text-[#4e6b8c]'}`}>Nearest Station</span>
             <span className={`font-bold block truncate ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
-              {selectedHotspot.nearestFacility.name.split(' ')[0]} Fire Unit
+              {selectedHotspot.nearestFacility.distanceMeters <= 3000
+                ? `${selectedHotspot.nearestFacility.name.split(' ')[0]} Fire Unit`
+                : `${selectedHotspot.state} Emergency Response Unit`}
             </span>
             <span className="text-[9px] text-[#ff7a45] font-mono font-bold">2.4 km (~5 mins)</span>
           </div>

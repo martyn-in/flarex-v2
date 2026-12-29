@@ -14,7 +14,7 @@ import {
   AlertTriangle,
   Info,
 } from 'lucide-react';
-import { DATA_SOURCES_LIST } from '@/data/mockData';
+import { DATA_SOURCES_LIST } from '@/lib/constants';
 import { useIntelligence } from '@/context/IntelligenceContext';
 
 export default function DataSourcesPanel() {
@@ -40,9 +40,9 @@ export default function DataSourcesPanel() {
     try {
       const res = await fetch('/api/firms/sync', { method: 'POST' });
       const data = await res.json();
-      await refreshHotspots();
+      await refreshHotspots(true);
       if (data.success) {
-        addToast(`Sync complete: ${data.ingested} new, ${data.updated || 0} deduplicated records.`, 'success');
+        addToast(`Sync complete: ${data.ingested} new, ${data.deduplicated || 0} deduplicated records.`, 'success');
       } else {
         addToast(`Sync notice: ${data.error || 'Durable cache active.'}`, 'info');
       }
