@@ -46,7 +46,7 @@ function normalizeStatus(raw: unknown): SosStatus {
   const s = String(raw || '').toUpperCase();
   if (s === 'ACKNOWLEDGED' || s === 'ACK') return 'ACKNOWLEDGED';
   if (s === 'DISPATCHED') return 'DISPATCHED';
-  if (s === 'RESOLVED' || s === 'CLOSED') return 'RESOLVED';
+  if (s === 'RESOLVED' || s === 'CLOSED' || s === 'DISMISSED') return 'RESOLVED';
   return 'ACTIVE';
 }
 
@@ -406,7 +406,7 @@ export function getSosAlertsAndCounts(statusFilter?: string | null, limit = 100)
   };
 
   for (const r of countRows) {
-    const s = String(r.status || '').toUpperCase();
+    const s = normalizeStatus(r.status);
     counts.total += r.c;
     if (s === 'ACTIVE') counts.active = r.c;
     else if (s === 'ACKNOWLEDGED') counts.acknowledged = r.c;

@@ -71,7 +71,7 @@ export default function LiveSosPanel() {
 
   const isDark = theme === 'dark';
   const [activeTab, setActiveTab] = useState<'feed' | 'setup'>('feed');
-  const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'ALL' | 'DISPATCHED' | 'RESOLVED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'OPEN' | 'DISPATCHED' | 'RESOLVED'>('OPEN');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [backendInput, setBackendInput] = useState(sosBackendUrl || '');
   const [isSavingUrl, setIsSavingUrl] = useState(false);
@@ -90,7 +90,7 @@ export default function LiveSosPanel() {
 
   const counts = useMemo(() => {
     return {
-      total: sosAlerts.length,
+      open: sosAlerts.filter((a) => a.status !== 'RESOLVED').length,
       active: sosAlerts.filter((a) => a.status === 'ACTIVE').length,
       acknowledged: sosAlerts.filter((a) => a.status === 'ACKNOWLEDGED').length,
       dispatched: sosAlerts.filter((a) => a.status === 'DISPATCHED').length,
@@ -99,7 +99,7 @@ export default function LiveSosPanel() {
   }, [sosAlerts]);
 
   const filteredAlerts = useMemo(() => {
-    if (statusFilter === 'ALL') return sosAlerts;
+    if (statusFilter === 'OPEN') return sosAlerts.filter((a) => a.status !== 'RESOLVED');
     return sosAlerts.filter((a) => a.status === statusFilter);
   }, [sosAlerts, statusFilter]);
 
@@ -195,7 +195,7 @@ export default function LiveSosPanel() {
       if (res.ok) {
         await refreshSosAlerts(false);
         setActiveTab('feed');
-        setStatusFilter('ALL');
+        setStatusFilter('OPEN');
         addToast('Test SOS delivered via HTTP POST /api/sos', 'success');
       } else {
         addToast('Test SOS POST failed', 'error');
@@ -261,7 +261,7 @@ export default function LiveSosPanel() {
           }`}
         >
           <Siren size={13} />
-          <span>Live Feed ({counts.total})</span>
+          <span>Live Feed ({counts.open})</span>
         </button>
         <button
           type="button"
@@ -284,10 +284,10 @@ export default function LiveSosPanel() {
           {/* Filter Chips + Refresh */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-              {(['ALL', 'ACTIVE', 'DISPATCHED', 'RESOLVED'] as const).map((st) => {
+              {(['OPEN', 'ACTIVE', 'DISPATCHED', 'RESOLVED'] as const).map((st) => {
                 const count =
-                  st === 'ALL'
-                    ? counts.total
+                  st === 'OPEN'
+                    ? counts.open
                     : st === 'ACTIVE'
                     ? counts.active
                     : st === 'DISPATCHED'
@@ -307,7 +307,7 @@ export default function LiveSosPanel() {
                         : 'bg-white border-[#cfe0f0] text-[#4e6b8c] hover:text-[#0c2340]'
                     }`}
                   >
-                    {st === 'ALL' ? 'All' : st.charAt(0) + st.slice(1).toLowerCase()} ({count})
+                    {st === 'OPEN' ? 'Open' : st.charAt(0) + st.slice(1).toLowerCase()} ({count})
                   </button>
                 );
               })}
@@ -346,7 +346,7 @@ export default function LiveSosPanel() {
               </div>
               <div>
                 <h4 className={`text-[13px] font-extrabold ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
-                  No {statusFilter === 'ALL' ? '' : `${statusFilter.toLowerCase()} `}mobile SOS signals received
+                  No {statusFilter.toLowerCase()} SOS reports
                 </h4>
                 <p className={`text-[11px] mt-1 max-w-[290px] leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                   Listening live for mobile HTTP alerts on{' '}
@@ -523,6 +523,7 @@ export default function LiveSosPanel() {
                       <button
                         type="button"
                         onClick={() => selectSos(sos, true)}
+                        disabled={sos.status === 'RESOLVED'}
                         className={`py-1.5 px-2.5 rounded-xl text-[10px] font-bold border flex items-center gap-1 cursor-pointer transition-colors ${
                           isDark
                             ? 'bg-white/5 border-white/10 text-white hover:bg-white/10'

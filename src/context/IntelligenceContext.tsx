@@ -272,6 +272,8 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
   const [sosBackendUrl, setSosBackendUrl] = useState<string>('');
   const [sosUpstreamStatus, setSosUpstreamStatus] = useState<'CONNECTED' | 'ERROR' | 'UNCONFIGURED'>('UNCONFIGURED');
   const [sosUpstreamError, setSosUpstreamError] = useState<string | null>(null);
+  // Invalidate pending snapshots after an operator action so a late poll cannot undo it.
+  const sosRevision = useRef(0);
   const knownSosIdsRef = useRef<Set<string> | null>(null);
 
   // Fetch /api/firms/latest
@@ -319,12 +321,15 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
   // Live SOS polling (every 5s)
   const refreshSosAlerts = useCallback(
     async (withUpstreamSync = true) => {
+      const revision = sosRevision.current;
       try {
         const res = await fetch(withUpstreamSync ? '/api/sos?limit=100' : '/api/sos?limit=100&sync=false', {
           cache: 'no-store',
         });
         if (!res.ok) return;
         const data = await res.json();
+        if (revision !== sosRevision.current) return;
+        ++sosRevision.current;
         if (Array.isArray(data.alerts)) {
           const incoming: SosAlert[] = data.alerts;
           if (knownSosIdsRef.current === null) {
@@ -345,7 +350,7 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
           setSosAlerts(incoming);
           setSelectedSos((prev) => {
             if (!prev) return null;
-            return incoming.find((a) => a.id === prev.id) || null;
+            return incoming.find((a) => a.id === prev.id && a.status !== 'RESOLVED') || null;
           });
         }
         if (data.backendConfig) {
@@ -388,10 +393,18 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
         if (res.ok) {
           const data = await res.json();
           if (data.sos) {
+            ++sosRevision.current;
             setSosAlerts((prev) => prev.map((a) => (a.id === data.sos.id ? data.sos : a)));
-            setSelectedSos((prev) => (prev?.id === data.sos.id ? data.sos : prev));
+            setSelectedSos((prev) => {
+              if (prev?.id !== data.sos.id) return prev;
+              return data.sos.status === 'RESOLVED' ? null : data.sos;
+            });
             addToast(`SOS ${data.sos.sosCode} marked ${status}`, 'success');
+          } else {
+            throw new Error('Missing updated SOS');
           }
+        } else {
+          throw new Error('SOS update rejected');
         }
       } catch {
         addToast('Failed to update SOS status', 'error');
@@ -405,10 +418,13 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
       try {
         const res = await fetch(`/api/sos/${encodeURIComponent(id)}`, { method: 'DELETE' });
         if (res.ok) {
+          ++sosRevision.current;
           setSosAlerts((prev) => prev.filter((a) => a.id !== id));
           setSelectedSos((prev) => (prev?.id === id ? null : prev));
           if (knownSosIdsRef.current) knownSosIdsRef.current.delete(id);
           addToast('SOS record deleted', 'info');
+        } else {
+          throw new Error('SOS delete rejected');
         }
       } catch {
         addToast('Failed to delete SOS record', 'error');
