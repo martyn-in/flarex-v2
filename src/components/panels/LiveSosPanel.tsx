@@ -1,5 +1,5 @@
 'use client';
-
+import { pilotUrl, unlock, lock } from '@/lib/flarexPilot';
 import React, { useMemo, useState, useEffect } from 'react';
 import {
   Siren,
@@ -52,7 +52,7 @@ function formatSosTime(ts: string) {
 
 export default function LiveSosPanel() {
   const {
-    sosAlerts,
+    allSosReports: sosAlerts,
     activeSosCount,
     selectedSos,
     selectSos,
@@ -125,6 +125,7 @@ export default function LiveSosPanel() {
   };
 
   const handleDispatch = async (sos: SosAlert) => {
+    if (pilotUrl) return updateSosStatus(sos.id, 'DISPATCHED');
     try {
       await fetch('/api/dispatch', {
         method: 'POST',
@@ -209,7 +210,17 @@ export default function LiveSosPanel() {
 
   return (
     <div className="flex flex-col gap-3">
-      {/* 2x2 Live SOS KPI Grid */}
+      {pilotUrl && <form className="flex flex-wrap items-center gap-2 text-xs" onSubmit={e=>{
+        e.preventDefault();
+        unlock(String(new FormData(e.currentTarget).get('key')).trim());
+        e.currentTarget.reset();
+        void refreshSosAlerts(true);
+      }}>
+        <input className="rounded border p-2" name="key" required type="password" autoComplete="off" placeholder="Operator access key" />
+        <button className="cursor-pointer font-bold">Connect</button>
+        <button type="button" className="cursor-pointer" onClick={()=>{lock(); window.location.reload()}}>Lock</button>
+        <p className="w-full">{sosUpstreamError || (sosUpstreamStatus==='CONNECTED' ? 'Connected · Check evidence before verifying. Record dispatch only after contacting a team.' : 'Enter your key to start monitoring.')}</p>
+      </form>}
       <div className="flarex-kpi-grid">
         <div className="flarex-kpi">
           <span className="flarex-kpi-label">Active SOS</span>
@@ -236,15 +247,15 @@ export default function LiveSosPanel() {
           <div className="flex items-center gap-1.5 mt-1">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span className={`text-[12.5px] font-bold ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
-              LIVE 5s POLL
+              {pilotUrl ? sosUpstreamStatus : 'LIVE 5s POLL'}
             </span>
           </div>
-          <span className="flarex-kpi-meta">POST /api/sos Ready</span>
+          <span className="flarex-kpi-meta">{pilotUrl ? '5s refresh' : 'POST /api/sos Ready'}</span>
         </div>
       </div>
 
       {/* Mode Switcher Tabs */}
-      <div
+            {!pilotUrl && (<div
         className={`flex rounded-xl p-1 border ${
           isDark ? 'bg-black/40 border-white/10' : 'bg-[#f0f5fa] border-[#cfe0f0]'
         }`}
@@ -277,7 +288,7 @@ export default function LiveSosPanel() {
           <Link2 size={13} />
           <span>HTTP Backend Setup</span>
         </button>
-      </div>
+      </div>)}
 
       {activeTab === 'feed' ? (
         <>
@@ -348,19 +359,19 @@ export default function LiveSosPanel() {
                 <h4 className={`text-[13px] font-extrabold ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
                   No {statusFilter === 'ALL' ? '' : `${statusFilter.toLowerCase()} `}mobile SOS signals received
                 </h4>
-                <p className={`text-[11px] mt-1 max-w-[290px] leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+            {!pilotUrl && (<p className={`text-[11px] mt-1 max-w-[290px] leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
                   Listening live for mobile HTTP alerts on{' '}
                   <code className="font-mono text-[10px] text-red-400">POST /api/sos</code>
                   {sosBackendUrl ? ' and your configured external backend.' : '.'}
-                </p>
+                </p>)}
               </div>
-              <button
+            {!pilotUrl && (<button
                 type="button"
                 onClick={() => setActiveTab('setup')}
                 className="mt-1 px-3.5 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold border border-red-500 cursor-pointer transition-colors"
               >
                 Configure Mobile HTTP Backend
-              </button>
+              </button>)}
             </div>
           ) : (
             <div className="flarex-status-list">
@@ -370,7 +381,7 @@ export default function LiveSosPanel() {
 
                 // Correlate with nearest real-time classified fire (within 25 km)
                 let nearestFire: { name: string; classification: string; distKm: number; frp: number; spot: typeof hotspots[number] } | null = null;
-                for (const h of hotspots) {
+                for (const h of Number.isFinite(sos.latitude) ? hotspots : []) {
                   const d = haversineKm(sos.latitude, sos.longitude, h.coordinates[1], h.coordinates[0]);
                   if (d <= 25 && (!nearestFire || d < nearestFire.distKm)) {
                     nearestFire = {
@@ -463,7 +474,7 @@ export default function LiveSosPanel() {
                           {sos.locationName}
                         </span>
                         <span className={`font-mono font-bold shrink-0 ${isDark ? 'text-white' : 'text-[#0c2340]'}`}>
-                          {sos.latitude.toFixed(4)}°N, {sos.longitude.toFixed(4)}°E
+                          {Number.isFinite(sos.latitude) ? [sos.latitude.toFixed(5), sos.longitude.toFixed(5)].join(', ') : 'Address only'}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -522,6 +533,7 @@ export default function LiveSosPanel() {
                     <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
                       <button
                         type="button"
+                        disabled={!Number.isFinite(sos.latitude)}
                         onClick={() => selectSos(sos, true)}
                         className={`py-1.5 px-2.5 rounded-xl text-[10px] font-bold border flex items-center gap-1 cursor-pointer transition-colors ${
                           isDark
@@ -540,18 +552,18 @@ export default function LiveSosPanel() {
                           className="py-1.5 px-2.5 rounded-xl text-[10px] font-bold border border-amber-500/40 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 flex items-center gap-1 cursor-pointer"
                         >
                           <ShieldCheck size={12} />
-                          Ack
+                          {pilotUrl ? 'Verify' : 'Ack'}
                         </button>
                       )}
 
-                      {sos.status !== 'DISPATCHED' && sos.status !== 'RESOLVED' && (
+                      {(pilotUrl ? sos.status === 'ACKNOWLEDGED' : sos.status !== 'DISPATCHED' && sos.status !== 'RESOLVED') && (
                         <button
                           type="button"
                           onClick={() => handleDispatch(sos)}
                           className="py-1.5 px-2.5 rounded-xl text-[10px] font-bold border border-red-500 bg-red-600 hover:bg-red-700 text-white flex items-center gap-1 cursor-pointer"
                         >
                           <AlertOctagon size={12} />
-                          Dispatch
+                          {pilotUrl ? 'Record dispatch' : 'Dispatch'}
                         </button>
                       )}
 
@@ -562,11 +574,11 @@ export default function LiveSosPanel() {
                           className="py-1.5 px-2.5 rounded-xl text-[10px] font-bold border border-emerald-500/40 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30 flex items-center gap-1 cursor-pointer"
                         >
                           <CheckCircle2 size={12} />
-                          Resolve
+                          {pilotUrl && sos.status !== 'DISPATCHED' ? 'Dismiss' : 'Resolve'}
                         </button>
                       )}
 
-                      <button
+            {!pilotUrl && (<button
                         type="button"
                         onClick={() => deleteSosAlert(sos.id)}
                         className={`ml-auto p-1.5 rounded-xl border cursor-pointer transition-colors ${
@@ -577,7 +589,7 @@ export default function LiveSosPanel() {
                         title="Delete SOS record"
                       >
                         <Trash2 size={12} />
-                      </button>
+                      </button>)}
                     </div>
                   </div>
                 );

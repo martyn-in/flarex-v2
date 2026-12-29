@@ -1,4 +1,5 @@
 'use client';
+import { pilotUrl, pilotFeed, pilotDecision } from '@/lib/flarexPilot';
 
 import React, {
   createContext,
@@ -138,6 +139,7 @@ interface IntelligenceContextType {
   sendChatMessage: (text: string) => Promise<void>;
 
   // Live Mobile HTTP SOS
+  allSosReports: SosAlert[];
   sosAlerts: SosAlert[];
   activeSosCount: number;
   selectedSos: SosAlert | null;
@@ -320,7 +322,7 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
   const refreshSosAlerts = useCallback(
     async (withUpstreamSync = true) => {
       try {
-        const res = await fetch(withUpstreamSync ? '/api/sos?limit=100' : '/api/sos?limit=100&sync=false', {
+        const res = pilotUrl ? await pilotFeed() : await fetch(withUpstreamSync ? '/api/sos?limit=100' : '/api/sos?limit=100&sync=false', {
           cache: 'no-store',
         });
         if (!res.ok) return;
@@ -358,7 +360,10 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
           setSosUpstreamError(data.backendConfig.upstreamError || null);
         }
       } catch (err) {
-        console.warn('SOS poll skipped:', err);
+        if (pilotUrl) {
+          setSosUpstreamStatus('ERROR');
+          setSosUpstreamError('Feed unavailable. Check the key and connection. Previous data may be stale.');
+        } else console.warn('SOS poll skipped:', err);
       }
     },
     [addToast]
@@ -380,6 +385,14 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
   const updateSosStatus = useCallback(
     async (id: string, status: SosStatus) => {
       try {
+        if (pilotUrl) {
+          const current = sosAlerts.find(a => a.id === id);
+          if (current && await pilotDecision(current, status)) {
+            addToast('Operator decision recorded', 'success');
+            await refreshSosAlerts(true);
+          }
+          return;
+        }
         const res = await fetch(`/api/sos/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -397,7 +410,7 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
         addToast('Failed to update SOS status', 'error');
       }
     },
-    [addToast]
+    [addToast, sosAlerts, refreshSosAlerts]
   );
 
   const deleteSosAlert = useCallback(
@@ -937,7 +950,8 @@ export const IntelligenceProvider: React.FC<{ children: ReactNode }> = ({ childr
         isAITyping,
         sendChatMessage,
 
-        sosAlerts,
+        allSosReports: sosAlerts,
+        sosAlerts: pilotUrl ? sosAlerts.filter(a => Number.isFinite(a.latitude)) : sosAlerts,
         activeSosCount,
         selectedSos,
         sosBackendUrl,
